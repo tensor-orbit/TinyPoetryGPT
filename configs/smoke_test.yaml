@@ -1,0 +1,39 @@
+# CPU smoke test 配置 — 用于快速验证训练管线
+run_name: smoke
+seed: 1337
+
+data:
+  processed_dir: data/processed
+  block_size: 64
+
+model:
+  n_layer: 2
+  n_head: 2
+  n_embd: 64
+  dropout: 0.0
+
+train:
+  # 这是语言模型的 token-block batch size，不是一次输入多少首诗。
+  token_block_batch_size: 4
+  gradient_accumulation_steps: 1
+  # 一个 step 表示一次 optimizer 更新。
+  max_optimizer_steps: 20
+  learning_rate: 0.001
+  weight_decay: 0.01
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  eval_interval_optimizer_steps: 5
+  eval_batches: 5
+  checkpoint_interval_optimizer_steps: 10
+  sample_interval_optimizer_steps: 10
+
+sample:
+  temperature: 0.8
+  top_k: 20
+  max_new_tokens: 80
+
+runtime:
+  device: cpu
+  dtype: float32
+  compile: false

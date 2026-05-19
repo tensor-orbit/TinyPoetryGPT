@@ -1,0 +1,9 @@
+torch
+numpy
+pyyaml
+tqdm
+pytest
+matplotlib
+gradio
+opencc-python-reimplemented
+ruff
