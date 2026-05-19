@@ -35,7 +35,7 @@ python -c "import json, pathlib; data=json.load(open('/tmp/poet.tang.0.json', en
 命令：
 
 ```bash
-python scripts/build_dataset.py \
+python scripts/build_char_dataset.py \
   --raw-dir data/raw \
   --out-dir /tmp/poetry_processed \
   --val-ratio 0.05 \
@@ -78,7 +78,7 @@ duplicates: 19
 命令：
 
 ```bash
-python train.py --config configs/smoke_test.yaml
+python train_pretrain.py --config configs/smoke_test.yaml
 ```
 
 配置说明：
@@ -155,7 +155,7 @@ python scripts/download_classical_poems.py \
 数据构建命令：
 
 ```bash
-python scripts/build_dataset.py \
+python scripts/build_char_dataset.py \
   --raw-dir data/raw \
   --out-dir /tmp/poetry_classical_processed \
   --val-ratio 0.05 \
@@ -179,10 +179,10 @@ vocab_size: 6000
 训练命令：
 
 ```bash
-python train.py --config configs/classical_cpu_feasible.yaml
-python train.py --config configs/classical_cpu_feasible.yaml \
+python train_pretrain.py --config configs/classical_cpu_feasible.yaml
+python train_pretrain.py --config configs/classical_cpu_feasible.yaml \
   --resume outputs/runs/classical_cpu_feasible/ckpt_final.pt
-python train.py --config configs/classical_cpu_feasible.yaml \
+python train_pretrain.py --config configs/classical_cpu_feasible.yaml \
   --resume outputs/runs/classical_cpu_feasible/ckpt_final.pt
 ```
 

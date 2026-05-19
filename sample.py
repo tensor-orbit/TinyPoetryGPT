@@ -9,6 +9,7 @@ from typing import Any
 import torch
 
 from model import GPT, GPTConfig
+from training.checkpoint import load_checkpoint
 
 
 def build_prompt(
@@ -31,10 +32,6 @@ def build_prompt(
         "正文：\n"
     )
 
-
-def load_checkpoint(path: str | Path, map_location: str | torch.device = "cpu") -> dict[str, Any]:
-    """加载 checkpoint 文件。"""
-    return torch.load(path, map_location=map_location, weights_only=False)
 
 
 def encode_text(text: str, stoi: dict[str, int]) -> list[int]:

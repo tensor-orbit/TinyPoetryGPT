@@ -10,6 +10,7 @@ RUFF ?= $(VENV)/bin/ruff
 
 init:
 	python -m venv $(VENV)
+	echo 'export PYTHONPYCACHEPREFIX=$(CACHE_DIR)/pycache' >> $(VENV)/bin/activate
 	$(PYTHON) -m pip install --upgrade pip
 	$(PIP) install -r requirements.txt
 
@@ -17,10 +18,10 @@ download-data:
 	$(PYTHON_CACHE_ENV) $(PYTHON) scripts/download_classical_poems.py --out data/raw/classical_poems.txt --shards 10 --limit 10000
 
 data:
-	$(PYTHON_CACHE_ENV) $(PYTHON) scripts/build_dataset.py --raw-dir data/examples --out-dir data/processed
+	$(PYTHON_CACHE_ENV) $(PYTHON) scripts/build_char_dataset.py --raw-dir data/examples --out-dir data/processed
 
 train-smoke: data
-	$(PYTHON_CACHE_ENV) $(PYTHON) train.py --config configs/smoke_test.yaml
+	$(PYTHON_CACHE_ENV) $(PYTHON) train_pretrain.py --config configs/smoke_test.yaml
 
 sample:
 	$(PYTHON_CACHE_ENV) $(PYTHON) sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五言绝句 --mood 热血

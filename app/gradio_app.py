@@ -64,7 +64,7 @@ def create_app(ckpt_dir: str | Path):
     with gr.Blocks(title="Tiny PoetryGPT") as demo:
         gr.Markdown("# Tiny PoetryGPT")
         if not checkpoints:
-            gr.Markdown("No checkpoints found. Run `python train.py --config configs/smoke_test.yaml` first.")
+            gr.Markdown("No checkpoints found. Run `python train_pretrain.py --config configs/smoke_test.yaml` first.")
         ckpt = gr.Dropdown(checkpoints, label="Checkpoint", value=checkpoints[-1] if checkpoints else None)
         with gr.Row():
             theme = gr.Textbox(label="Theme", value="Transformer")

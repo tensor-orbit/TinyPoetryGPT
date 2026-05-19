@@ -1,7 +1,7 @@
 """下载并转换小型中国古典诗词 JSON 数据集。
 
 默认来源是 `jackeygao/chinese-poetry` 镜像。下载得到的 JSON 会被转换成
-`scripts/build_dataset.py` 期望的空行分隔 TXT 格式。
+`scripts/build_char_dataset.py` 期望的空行分隔 TXT 格式。
 """
 
 from __future__ import annotations

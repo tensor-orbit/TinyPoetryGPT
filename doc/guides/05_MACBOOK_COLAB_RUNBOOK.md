@@ -40,7 +40,7 @@ PY
 ### 3.3 构建数据
 
 ```bash
-python scripts/build_dataset.py \
+python scripts/build_char_dataset.py \
   --raw-dir data/raw \
   --out-dir data/processed \
   --val-ratio 0.05
@@ -49,7 +49,7 @@ python scripts/build_dataset.py \
 ### 3.4 启动训练
 
 ```bash
-python train.py --config configs/poetry_char_tiny.yaml
+python train_pretrain.py --config configs/pretrain_char_tiny.yaml
 ```
 
 ### 3.5 采样
@@ -96,7 +96,7 @@ drive.mount('/content/drive')
 ### 4.4 构建数据
 
 ```bash
-python scripts/build_dataset.py \
+python scripts/build_char_dataset.py \
   --raw-dir data/raw \
   --out-dir data/processed \
   --val-ratio 0.05
@@ -105,7 +105,7 @@ python scripts/build_dataset.py \
 ### 4.5 启动训练
 
 ```bash
-python train.py --config configs/poetry_char_colab.yaml
+python train_pretrain.py --config configs/poetry_char_colab.yaml
 ```
 
 ## 5. 建议训练配置

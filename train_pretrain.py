@@ -16,7 +16,10 @@ import torch
 
 from model import GPT
 from model.config import GPTConfig, build_gpt_config, load_yaml_config
-from sample import build_prompt, decode_ids, encode_text, load_checkpoint
+from sample import build_prompt, decode_ids, encode_text
+from training.checkpoint import load_checkpoint, save_checkpoint
+from training.dataset import get_batch, load_bin, load_meta
+from training.device import select_device
 
 
 @dataclass(frozen=True)
@@ -63,74 +66,6 @@ def set_seed(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
-def select_device(requested: str) -> str:
-    """当配置为 auto 时，按 cuda > mps > cpu 的优先级选择设备。"""
-    if requested == "auto":
-        if torch.cuda.is_available():
-            return "cuda"
-        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-            return "mps"
-        return "cpu"
-    if requested == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("CUDA requested but not available")
-    if requested == "mps" and not (
-        hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
-    ):
-        raise RuntimeError("MPS requested but not available")
-    return requested
-
-
-def load_meta(processed_dir: str | Path) -> dict[str, Any]:
-    """读取处理后数据集的元信息。"""
-    meta_path = Path(processed_dir) / "meta.json"
-    if not meta_path.exists():
-        raise FileNotFoundError(f"Missing {meta_path}. Run scripts/build_dataset.py first.")
-    return json.loads(meta_path.read_text(encoding="utf-8"))
-
-
-def load_bin(path: Path, dtype_name: str) -> np.ndarray:
-    """读取二进制 token id 文件。"""
-    dtype = np.uint16 if dtype_name == "uint16" else np.uint32
-    if not path.exists():
-        raise FileNotFoundError(f"Missing token file: {path}")
-    return np.memmap(path, dtype=dtype, mode="r")
-
-
-def get_batch(
-    data: np.ndarray,
-    token_block_size: int,
-    token_block_batch_size: int,
-    device: str,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """随机采样 token block，用于下一个 token 预测。
-
-    处理后的数据集是一条长的字符 id 数组。因此这里的 batch 不是诗歌列表，
-    而是 `token_block_batch_size` 段随机切片，每段有 `token_block_size`
-    个 id：
-
-    - `x`：当前 token，shape 为 `(token_block_batch_size, token_block_size)`
-    - `y`：右移一位后的下一个 token，shape 与 `x` 相同
-    """
-    high = len(data) - token_block_size - 1
-    if high <= 0:
-        raise ValueError(
-            f"Dataset has {len(data)} tokens but block_size is {token_block_size}; build more data or reduce block_size"
-        )
-    starts = torch.randint(high, (token_block_batch_size,))
-    x_np = np.stack(
-        [np.asarray(data[int(i) : int(i) + token_block_size], dtype=np.int64) for i in starts]
-    )
-    y_np = np.stack(
-        [
-            np.asarray(data[int(i) + 1 : int(i) + 1 + token_block_size], dtype=np.int64)
-            for i in starts
-        ]
-    )
-    x = torch.from_numpy(x_np).to(device)
-    y = torch.from_numpy(y_np).to(device)
-    return x, y
-
-
 @torch.no_grad()
 def estimate_loss(
     model: GPT,
@@ -157,36 +92,6 @@ def estimate_loss(
         out[f"{split}_loss"] = float(losses.mean().item())
     model.train()
     return out
-
-
-def save_checkpoint(
-    path: Path,
-    model: GPT,
-    optimizer: torch.optim.Optimizer,
-    model_config: GPTConfig,
-    train_config: dict[str, Any],
-    step: int,
-    best_val_loss: float,
-    vocab: dict[str, Any],
-) -> None:
-    """保存可恢复训练的 checkpoint。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    ckpt = {
-        "model": model.state_dict(),
-        "optimizer": optimizer.state_dict(),
-        "model_config": model_config.to_dict(),
-        "train_config": train_config,
-        "step": step,
-        "best_val_loss": best_val_loss,
-        "vocab": vocab,
-        "rng_state": {
-            "torch": torch.get_rng_state(),
-            "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
-            "numpy": np.random.get_state(),
-            "python": random.getstate(),
-        },
-    }
-    torch.save(ckpt, path)
 
 
 def write_sample(

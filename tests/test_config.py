@@ -14,7 +14,7 @@ from model.config import (
     normalize_training_terms,
     validate_experiment_config,
 )
-from train import build_training_schedule, estimate_epoch_from_tokens
+from train_pretrain import build_training_schedule, estimate_epoch_from_tokens
 
 
 def test_load_yaml_config(project_root: Path) -> None:

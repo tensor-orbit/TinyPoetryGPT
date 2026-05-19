@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.build_dataset import (
+from scripts.build_char_dataset import (
     build_dataset,
     build_vocab,
     clean_text,

@@ -27,12 +27,12 @@ tiny-poetry-gpt/
   pyproject.toml
   Makefile
   .gitignore
-  train.py
+  train_pretrain.py
   sample.py
 
   configs/
     smoke_test.yaml
-    poetry_char_tiny.yaml
+    pretrain_char_tiny.yaml
     poetry_char_colab.yaml
 
   data/
@@ -52,7 +52,7 @@ tiny-poetry-gpt/
     config.py
 
   scripts/
-    build_dataset.py
+    build_char_dataset.py
     inspect_dataset.py
     compare_checkpoints.py
     plot_loss.py
@@ -80,7 +80,7 @@ tiny-poetry-gpt/
 
 ## 3. 模块职责
 
-### 3.1 `scripts/build_dataset.py`
+### 3.1 `scripts/build_char_dataset.py`
 
 职责：
 
@@ -122,7 +122,7 @@ tiny-poetry-gpt/
 - 保留关键注释
 - shape 注释清楚
 
-### 3.3 `train.py`
+### 3.3 `train_pretrain.py`
 
 职责：
 
@@ -221,7 +221,7 @@ runtime:
 ### 5.1 构建数据
 
 ```bash
-python scripts/build_dataset.py \
+python scripts/build_char_dataset.py \
   --raw-dir data/raw \
   --out-dir data/processed \
   --val-ratio 0.05
@@ -230,7 +230,7 @@ python scripts/build_dataset.py \
 ### 5.2 训练
 
 ```bash
-python train.py --config configs/poetry_char_tiny.yaml
+python train_pretrain.py --config configs/pretrain_char_tiny.yaml
 ```
 
 ### 5.3 采样

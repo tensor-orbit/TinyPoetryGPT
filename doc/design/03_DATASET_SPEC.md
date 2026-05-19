@@ -204,7 +204,7 @@ MVP 使用 char-level tokenizer。
 
 ## 8. 数据质量报告
 
-`build_dataset.py` 应输出：
+`build_char_dataset.py` 应输出：
 
 ```text
 num_raw_samples

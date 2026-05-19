@@ -8,8 +8,8 @@ A tiny, readable, end-to-end Chinese poetry language model training demo. Built 
 
 ```mermaid
 graph LR
-    A[Raw Data<br>.txt / .jsonl] -->|build_dataset.py| B[train.bin + val.bin<br>+ meta.json]
-    B -->|train.py| C[Checkpoints<br>+ metrics.jsonl]
+    A[Raw Data<br>.txt / .jsonl] -->|build_char_dataset.py| B[train.bin + val.bin<br>+ meta.json]
+    B -->|train_pretrain.py| C[Checkpoints<br>+ metrics.jsonl]
     C -->|sample.py| D[Generated Poetry]
     C -->|plot_loss.py| E[Loss Curves]
     C -->|compare_checkpoints.py| F[Checkpoint Comparison]
@@ -27,10 +27,10 @@ source .venv/bin/activate
 
 ```bash
 # 构建数据集
-python scripts/build_dataset.py --raw-dir data/examples --out-dir data/processed
+python scripts/build_char_dataset.py --raw-dir data/examples --out-dir data/processed
 
 # 训练（CPU smoke test）
-python train.py --config configs/smoke_test.yaml
+python train_pretrain.py --config configs/smoke_test.yaml
 
 # 采样
 python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五言绝句 --mood 热血
@@ -57,8 +57,8 @@ make lint             # ruff 检查
 
 ```bash
 python scripts/download_classical_poems.py --out data/raw/classical_poems.txt --shards 10 --limit 10000
-python scripts/build_dataset.py --raw-dir data/raw --out-dir data/processed
-python train.py --config configs/classical_cpu_feasible.yaml
+python scripts/build_char_dataset.py --raw-dir data/raw --out-dir data/processed
+python train_pretrain.py --config configs/classical_cpu_feasible.yaml
 ```
 
 Source: `jackeygao/chinese-poetry` (MIT licensed).

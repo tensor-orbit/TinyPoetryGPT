@@ -116,8 +116,8 @@ tests/test_config.py
 要求：
 
 ```bash
-python scripts/build_dataset.py --raw-dir data/examples --out-dir /tmp/poetry_processed
-python train.py --config configs/smoke_test.yaml
+python scripts/build_char_dataset.py --raw-dir data/examples --out-dir /tmp/poetry_processed
+python train_pretrain.py --config configs/smoke_test.yaml
 python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五言绝句 --mood 热血
 ```
 
@@ -131,7 +131,7 @@ python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五
 ### 3.2 Resume 测试
 
 ```bash
-python train.py --config configs/smoke_test.yaml --resume outputs/runs/smoke/ckpt_final.pt
+python train_pretrain.py --config configs/smoke_test.yaml --resume outputs/runs/smoke/ckpt_final.pt
 ```
 
 成功标准：
@@ -182,8 +182,8 @@ MVP 不强求：
 ```bash
 python -m compileall .
 pytest
-python scripts/build_dataset.py --raw-dir data/examples --out-dir /tmp/poetry_processed
-python train.py --config configs/smoke_test.yaml
+python scripts/build_char_dataset.py --raw-dir data/examples --out-dir /tmp/poetry_processed
+python train_pretrain.py --config configs/smoke_test.yaml
 python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme Transformer --style 七言绝句 --mood 星空感
 python scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
 ```
