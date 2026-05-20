@@ -1,4 +1,4 @@
-.PHONY: init download-data data train-smoke sample test lint compile plot compare report ui
+.PHONY: init download-data data train-smoke sample test lint compile plot compare evaluate report ui
 
 CACHE_DIR ?= /tmp/tiny-poetry-gpt-cache
 PYTHON_CACHE_ENV = PYTHONPYCACHEPREFIX=$(CACHE_DIR)/pycache
@@ -33,13 +33,16 @@ lint:
 	$(RUFF) check .
 
 compile:
-	$(PYTHON_CACHE_ENV) $(PYTHON) -m compileall .
+	$(PYTHON_CACHE_ENV) $(PYTHON) -m compileall app model scripts tests training sample.py train_pretrain.py
 
 plot:
 	$(PYTHON_CACHE_ENV) $(PYTHON) scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
 
 compare:
 	$(PYTHON_CACHE_ENV) $(PYTHON) scripts/compare_checkpoints.py --ckpt-dir outputs/runs/smoke --theme Transformer --style 七言绝句 --mood 星空感
+
+evaluate:
+	$(PYTHON_CACHE_ENV) $(PYTHON) scripts/evaluate_generation.py --ckpt outputs/runs/smoke/ckpt_final.pt --raw-dir data/examples
 
 report:
 	$(PYTHON_CACHE_ENV) $(PYTHON) scripts/make_demo_report.py --run-dir outputs/runs/smoke

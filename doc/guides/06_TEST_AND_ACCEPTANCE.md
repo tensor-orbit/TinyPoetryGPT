@@ -10,6 +10,7 @@ Tiny PoetryGPT 是训练 demo，不是生产系统，但必须保证：
 - 训练 loop 可运行
 - checkpoint 可恢复
 - sampling 可用
+- 生成质量评估可输出可读报告
 - CPU smoke test 稳定通过
 
 ## 1.5 测试公共设施
@@ -40,6 +41,7 @@ tests/conftest.py
 - `tests/test_config.py`：配置加载、默认值合并、训练术语归一化
 - `tests/test_dataset_builder.py`：样例数据读取、数据输出文件、meta 字段
 - `tests/test_sampling.py`：checkpoint 结构和采样入口
+- `tests/test_generation_evaluation.py`：生成质量启发式指标
 - `tests/test_model_forward.py`：模型 forward、loss、反向传播
 
 ## 2. 单元测试
@@ -109,6 +111,22 @@ tests/test_config.py
 - 非法配置报错
 - device auto 不报错
 
+### 2.5 生成评估测试
+
+文件：
+
+```text
+tests/test_generation_evaluation.py
+```
+
+测试项：
+
+- 从完整采样文本中截取生成正文
+- 计算重复 n-gram 比例
+- 计算关键词命中率
+- 检查近邻参考相似度
+- 汇总多条生成结果的风险标记
+
 ## 3. 集成测试
 
 ### 3.1 CPU smoke test
@@ -171,21 +189,31 @@ MVP 不强求：
 
 - step 0 / early / middle / final 样例
 - loss 曲线
+- generation_eval.json / generation_eval.md
 - MacBook 和 Colab 的运行差异
 - 至少一个失败案例
 - 至少一个较好案例
+
+`evaluate_generation.py` 的指标是启发式体检，不代表文学评分。重点观察：
+
+- `format_valid_rate`：是否能生成足够中文正文
+- `end_token_rate`：是否能学会结束标记
+- `avg_ngram_repeat_ratio`：是否出现明显重复打转
+- `avg_keyword_hit_rate`：是否对关键词有响应
+- `max_nearest_reference_similarity`：是否疑似贴近训练样本
 
 ## 5. 验收命令
 
 完整验收：
 
 ```bash
-python -m compileall .
+python -m compileall app model scripts tests training sample.py train_pretrain.py
 pytest
 python scripts/build_char_dataset.py --raw-dir data/examples --out-dir /tmp/poetry_processed
 python train_pretrain.py --config configs/smoke_test.yaml
 python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme Transformer --style 七言绝句 --mood 星空感
 python scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
+python scripts/evaluate_generation.py --ckpt outputs/runs/smoke/ckpt_final.pt --raw-dir data/examples
 ```
 
 ## 6. Git 忽略规则

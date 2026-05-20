@@ -21,6 +21,8 @@ def make_demo_report(run_dir: str | Path, out: str | Path | None = None) -> Path
     checkpoints = sorted(p.name for p in path.glob("*.pt"))
     samples = sorted((path / "samples").glob("*.md")) if (path / "samples").exists() else []
     sample_text = samples[-1].read_text(encoding="utf-8") if samples else "No samples found."
+    generation_eval = path / "generation_eval.md"
+    eval_text = generation_eval.read_text(encoding="utf-8") if generation_eval.exists() else ""
     output = Path(out) if out else path / "demo_report.md"
     parts = [
         "# Tiny PoetryGPT Demo Report",
@@ -49,6 +51,8 @@ def make_demo_report(run_dir: str | Path, out: str | Path | None = None) -> Path
         parts.extend(f"- {name}" for name in checkpoints)
     else:
         parts.append("- No checkpoints found.")
+    if eval_text:
+        parts.extend(["", "## Generation Evaluation", "", eval_text])
     parts.extend(["", "## Latest Sample", "", sample_text])
     output.write_text("\n".join(parts), encoding="utf-8")
     return output

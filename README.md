@@ -13,6 +13,7 @@ graph LR
     C -->|sample.py| D[Generated Poetry]
     C -->|plot_loss.py| E[Loss Curves]
     C -->|compare_checkpoints.py| F[Checkpoint Comparison]
+    C -->|evaluate_generation.py| H[Generation Evaluation]
     C -->|gradio_app.py| G[Web UI]
 ```
 
@@ -37,6 +38,9 @@ python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五
 
 # 可视化
 python scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
+
+# 生成质量体检
+python scripts/evaluate_generation.py --ckpt outputs/runs/smoke/ckpt_final.pt --raw-dir data/examples
 ```
 
 ## Make Targets
@@ -48,6 +52,7 @@ make train-smoke      # CPU smoke test
 make sample           # 采样
 make plot             # 绘制 loss 曲线
 make compare          # checkpoint 对比
+make evaluate         # 生成格式、重复和近邻检查
 make ui               # 启动 Gradio Web UI
 make test             # 运行测试
 make lint             # ruff 检查
