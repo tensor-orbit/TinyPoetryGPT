@@ -72,10 +72,10 @@ def main() -> None:
     """命令行 checkpoint 对比入口。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ckpt-dir", type=Path, required=True)
-    parser.add_argument("--theme", default="Transformer")
+    parser.add_argument("--theme", default="自然")
     parser.add_argument("--style", default="七言绝句")
-    parser.add_argument("--mood", default="星空感")
-    parser.add_argument("--keywords", default="")
+    parser.add_argument("--mood", default="闲适")
+    parser.add_argument("--keywords", default="山,月,风")
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=50)

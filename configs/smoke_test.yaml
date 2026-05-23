@@ -33,6 +33,15 @@ sample:
   temperature: 0.8
   top_k: 20
   max_new_tokens: 80
+  # smoke test 只验证训练链路是否跑通，不验证科技主题控制。
+  # 科技主题诗要等后续 SFT 阶段再引入；当前主线先验证普通古诗/七绝格式。
+  prompt: |
+    <|poem|>
+    主题：自然
+    风格：七言绝句
+    情绪：闲适
+    关键词：山，月，风
+    正文：
 
 runtime:
   device: cpu

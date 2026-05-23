@@ -55,6 +55,7 @@ make train            # 默认训练七言绝句专用模型
 make train-qijue      # make train 的显式名称
 make train-mac        # MacBook MPS 对比实验
 make train-colab      # Colab CUDA 对比实验
+make train-qijue-large # Colab 上更大参数量的七绝训练
 make train-qijue-quick # 快速验证七绝训练流程
 make train-smoke      # CPU smoke test
 make sample           # 采样
@@ -82,6 +83,22 @@ make lint             # ruff 检查
 - `[sample]` 是训练中生成的短预览，用于直观看模型是否已经能输出正文。
 - 完整指标仍写入 `outputs/runs/<run_name>/metrics.jsonl`。
 - 训练结束会打印 checkpoint、metrics、samples 和 demo report 路径。
+
+`smoke_test.yaml` 的采样 prompt 使用普通古诗样例格式：
+
+```text
+主题：自然 / 风格：七言绝句 / 情绪：闲适 / 关键词：山，月，风
+```
+
+正式七绝训练配置使用体裁专用格式：
+
+```text
+体裁：七言绝句 / 朝代：唐 / 作者： / 题目：春雨
+```
+
+这样可以清楚区分两件事：smoke test 只验证训练链路能跑通；七绝训练用来验证
+`open-chinese` 体裁专用数据格式和生成链路。科技主题诗不在当前 smoke 阶段验证，
+会放到后续 SFT 阶段。
 
 ## Train A Qijue Model
 

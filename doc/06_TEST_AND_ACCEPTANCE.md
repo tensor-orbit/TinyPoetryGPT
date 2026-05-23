@@ -217,7 +217,7 @@ python -m compileall src tests
 pytest
 python src/scripts/build_char_dataset.py --raw-dir data/examples --out-dir tmp/poetry_processed
 python src/train_pretrain.py --config configs/smoke_test.yaml
-python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme Transformer --style 七言绝句 --mood 星空感
+python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme 自然 --style 七言绝句 --mood 闲适 --keywords 山,月,风
 python src/scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
 python src/scripts/evaluate_generation.py --ckpt outputs/runs/smoke/ckpt_final.pt --raw-dir data/examples
 ```

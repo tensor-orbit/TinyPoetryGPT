@@ -1,4 +1,4 @@
-.PHONY: init download-open-chinese inspect-open-chinese data data-examples data-qijue train train-qijue train-mac train-colab train-qijue-quick train-smoke sample sample-qijue test lint compile plot compare compare-runs evaluate report clean
+.PHONY: init download-open-chinese inspect-open-chinese data data-examples data-qijue train train-qijue train-mac train-colab train-qijue-large train-qijue-quick train-smoke sample sample-qijue test lint compile plot compare compare-runs evaluate report clean
 
 VENV ?= .venv
 PYTHON ?= $(VENV)/bin/python
@@ -14,7 +14,7 @@ DATA_BUILD_FLAGS ?= --quiet
 RUN_DIR ?= outputs/runs/qijue_char
 MAC_RUN_DIR ?= outputs/runs/qijue_mac_mps
 COLAB_RUN_DIR ?= outputs/runs/qijue_colab_cuda
-CKPT ?= $(RUN_DIR)/ckpt_final.pt
+CKPT ?= $(RUN_DIR)/ckpt_best.pt
 OPEN_CHINESE_RAW_DIR ?= data/raw/open_chinese
 OPEN_CHINESE_START ?= 1
 OPEN_CHINESE_END ?= 370
@@ -56,14 +56,20 @@ train-colab: data-qijue
 train-qijue-quick: data-qijue
 	$(PYTHON) -u src/train_pretrain.py --config configs/pretrain_char_qijue_quick.yaml
 
+train-qijue-plus: data-qijue
+	$(PYTHON) src/train_pretrain.py --config configs/pretrain_char_qijue_plus.yaml
+
+train-qijue-large: data-qijue
+	$(PYTHON) src/train_pretrain.py --config configs/pretrain_char_qijue_large.yaml
+
 train-smoke: data
 	$(PYTHON) src/train_pretrain.py --config configs/smoke_test.yaml
 
 sample:
-	$(PYTHON) src/sample_regulated.py --ckpt $(CKPT) --style 七言绝句 --dynasty 唐 --topic Transformer --first-line 注意千门映夜星，
+	$(PYTHON) src/sample_regulated.py --ckpt $(CKPT) --style 七言绝句 --dynasty 唐 --topic 春雨 --first-line 春风一夜到江城，
 
 sample-qijue:
-	$(PYTHON) src/sample_regulated.py --ckpt $(CKPT) --style 七言绝句 --dynasty 唐 --topic Transformer --first-line 注意千门映夜星，
+	$(PYTHON) src/sample_regulated.py --ckpt $(CKPT) --style 七言绝句 --dynasty 唐 --topic 春雨 --first-line 春风一夜到江城，
 
 test:
 	$(PYTEST)
@@ -78,7 +84,7 @@ plot:
 	$(PYTHON) src/scripts/plot_loss.py --metrics $(RUN_DIR)/metrics.jsonl
 
 compare:
-	$(PYTHON) src/scripts/compare_checkpoints.py --ckpt-dir $(RUN_DIR) --theme Transformer --style 七言绝句 --mood 星空感
+	$(PYTHON) src/scripts/compare_checkpoints.py --ckpt-dir $(RUN_DIR) --theme 自然 --style 七言绝句 --mood 闲适 --keywords 山,月,风
 
 compare-runs:
 	$(PYTHON) src/scripts/compare_training_runs.py --run MacBook-MPS=$(MAC_RUN_DIR) --run Colab-CUDA=$(COLAB_RUN_DIR) --out outputs/comparisons/mac_vs_colab.md
@@ -88,6 +94,9 @@ evaluate:
 
 report:
 	$(PYTHON) src/scripts/make_demo_report.py --run-dir $(RUN_DIR)
+
+report-full:
+	$(PYTHON) src/scripts/make_comprehensive_report.py --run-dir $(RUN_DIR)
 
 clean:
 	rm -rf tmp .cache __pycache__ .pytest_cache .ruff_cache .mypy_cache

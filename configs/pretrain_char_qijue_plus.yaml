@@ -1,0 +1,46 @@
+# 大一号的七言绝句配置，用于 MPS 本地和 Colab CUDA 做效果对比。
+# 5 层 / 5 头 / 320 维 → ~8.5M 参数，MPS 约 40 分钟。
+run_name: qijue_char_plus
+seed: 1337
+
+data:
+  processed_dir: data/processed/char_qijue
+  block_size: 128
+
+model:
+  n_layer: 5
+  n_head: 5
+  n_embd: 320
+  dropout: 0.15
+
+train:
+  token_block_batch_size: 24
+  gradient_accumulation_steps: 2
+  max_optimizer_steps: 6000
+  learning_rate: 0.00025
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval_optimizer_steps: 50
+  eval_interval_optimizer_steps: 250
+  eval_batches: 40
+  checkpoint_interval_optimizer_steps: 500
+  sample_interval_optimizer_steps: 250
+
+sample:
+  temperature: 0.8
+  top_k: 50
+  max_new_tokens: 160
+  prompt: |
+    <|poem|>
+    体裁：七言绝句
+    朝代：唐
+    作者：
+    题目：春雨
+    正文：
+
+runtime:
+  device: auto
+  dtype: float32
+  compile: false

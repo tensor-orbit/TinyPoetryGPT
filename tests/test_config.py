@@ -31,6 +31,21 @@ def test_load_yaml_config(project_root: Path) -> None:
     assert config["run_name"] == "smoke"
     assert config["runtime"]["device"] == "cpu"
     assert config["train"]["max_optimizer_steps"] == 20
+    assert "主题：自然" in config["sample"]["prompt"]
+    assert "关键词：山，月，风" in config["sample"]["prompt"]
+
+
+def test_smoke_and_qijue_sample_prompts_show_two_training_formats(project_root: Path) -> None:
+    """smoke 与正式七绝配置使用不同 prompt，用来对比两条数据格式路线。"""
+    smoke = load_yaml_config(project_root / "configs" / "smoke_test.yaml")
+    qijue = load_yaml_config(project_root / "configs" / "pretrain_char_qijue.yaml")
+
+    assert "主题：自然" in smoke["sample"]["prompt"]
+    assert "风格：七言绝句" in smoke["sample"]["prompt"]
+    assert "关键词：山，月，风" in smoke["sample"]["prompt"]
+    assert "体裁：七言绝句" in qijue["sample"]["prompt"]
+    assert "题目：春雨" in qijue["sample"]["prompt"]
+    assert "主题：" not in qijue["sample"]["prompt"]
 
 
 def test_build_gpt_config(sample_config_dict: dict) -> None:

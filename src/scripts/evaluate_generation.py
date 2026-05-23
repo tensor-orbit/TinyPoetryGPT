@@ -34,29 +34,17 @@ from scripts.generation_quality import (  # noqa: E402
 )
 
 DEFAULT_PROMPTS: list[dict[str, str]] = [
-    {
-        "theme": "Transformer",
-        "style": "七言绝句",
-        "mood": "星空感",
-        "keywords": "注意力,查询,键值,向量",
-    },
-    {
-        "theme": "GPU",
-        "style": "五言绝句",
-        "mood": "热血",
-        "keywords": "并行,火光,矩阵",
-    },
+    # 路线 A：传统多标签匹配模板（用于 Smoke Test 或混合古诗训练）
     {
         "theme": "自然",
         "style": "五言绝句",
         "mood": "闲适",
         "keywords": "山,月,风",
     },
+    # 路线 B：七绝预训练体裁专属模板（用于 qijue_char 模型评估）
     {
-        "theme": "离别",
-        "style": "七言绝句",
-        "mood": "怅然",
-        "keywords": "故人,归梦,春水",
+        "prompt": "<|poem|>\n体裁：七言绝句\n朝代：唐\n作者：\n题目：春雨\n正文：\n",
+        "keywords": "春,雨,花,风",
     },
 ]
 
@@ -127,8 +115,40 @@ def load_references(raw_dir: str | Path | None) -> list[ReferenceText]:
     path = Path(raw_dir)
     if not path.exists():
         return []
+
+    # 优先检测并读取 open-chinese 格式 (volume_*.json)
+    volume_paths = sorted(path.glob("volume_*.json"))
+    if volume_paths:
+        references = []
+        max_per_volume = 100  # 限制每卷读取首数，防内存与比对性能问题
+        for v_path in volume_paths:
+            try:
+                data = json.loads(v_path.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    for item in data[:max_per_volume]:
+                        content = item.get("content")
+                        if content:
+                            body = clean_text(str(content))
+                            if body:
+                                references.append(
+                                    ReferenceText(
+                                        source=v_path.name,
+                                        body=body,
+                                        normalized=normalize_for_dedupe(body),
+                                    )
+                                )
+            except Exception:
+                continue
+        return references
+
+    # 回退到传统的 .jsonl 和 .txt
     references = []
-    for sample in read_raw_samples(path):
+    try:
+        samples = read_raw_samples(path)
+    except ValueError:
+        return []  # 既无 open-chinese 也无 .jsonl/.txt，优雅返回空不崩溃
+        
+    for sample in samples:
         body = clean_text(sample.body)
         if body:
             references.append(
@@ -241,10 +261,10 @@ def generate_with_loaded_model(
     records = []
     for prompt_index, prompt_spec in enumerate(prompt_specs):
         prompt = build_prompt(
-            theme=prompt_spec.get("theme", "Transformer"),
+            theme=prompt_spec.get("theme", "自然"),
             style=prompt_spec.get("style", "七言绝句"),
-            mood=prompt_spec.get("mood", "星空感"),
-            keywords=prompt_spec.get("keywords", ""),
+            mood=prompt_spec.get("mood", "闲适"),
+            keywords=prompt_spec.get("keywords", "山,月,风"),
             prompt=prompt_spec.get("prompt"),
         )
         ids = encode_text(prompt, vocab["stoi"])

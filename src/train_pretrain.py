@@ -432,7 +432,14 @@ def train(
                 schedule,
                 device,
             )
+            prev_best = best_val_loss
             best_val_loss = min(best_val_loss, losses["val_loss"])
+            if best_val_loss < prev_best:
+                save_checkpoint(
+                    run_dir / "ckpt_best.pt",
+                    model, optimizer, model_config, config,
+                    optimizer_step, best_val_loss, meta,
+                )
             now = time.time()
             steps_since_start = max(1, optimizer_step - start_optimizer_step + 1)
             tokens_since_start = schedule.tokens_per_optimizer_step * steps_since_start
@@ -570,6 +577,13 @@ def train(
     )
     tqdm.write(format_sample_record(final_step, final_sample_text))
     report_path = make_demo_report(run_dir)
+
+    # 自动生成综合评估报告
+    try:
+        from scripts.make_comprehensive_report import make_report
+        eval_report = make_report(run_dir)
+    except Exception:
+        eval_report = None
 
     # 训练摘要
     total_time = time.time() - start_time
