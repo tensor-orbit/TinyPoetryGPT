@@ -358,6 +358,7 @@ def train(
         "vocab_size": int(meta["vocab_size"]),
         "model_config": model_config.to_dict(),
         "train_config": config["train"],
+        "sample_config": config["sample"],
         "runtime": config["runtime"],
         "token_block_size": schedule.token_block_size,
         "token_block_batch_size": schedule.token_block_batch_size,
@@ -578,13 +579,6 @@ def train(
     tqdm.write(format_sample_record(final_step, final_sample_text))
     report_path = make_demo_report(run_dir)
 
-    # 自动生成综合评估报告
-    try:
-        from scripts.make_comprehensive_report import make_report
-        eval_report = make_report(run_dir)
-    except Exception:
-        eval_report = None
-
     # 训练摘要
     total_time = time.time() - start_time
     final_epoch = estimate_epoch_from_tokens(
@@ -601,11 +595,27 @@ def train(
         "metrics": str(metrics_path),
         "samples": str(run_dir / "samples"),
         "report": str(report_path),
+        "comprehensive_report": None,
     }
     (run_dir / "final_summary.json").write_text(
         json.dumps(final_summary, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+    # 自动生成综合评估报告。必须放在 final_summary.json 之后，避免读到旧 summary。
+    try:
+        from scripts.make_comprehensive_report import make_report
+
+        comprehensive_report_path = make_report(run_dir)
+        final_summary["comprehensive_report"] = str(comprehensive_report_path)
+        (run_dir / "final_summary.json").write_text(
+            json.dumps(final_summary, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        comprehensive_report_path = None
+        tqdm.write(f"[warn] comprehensive report failed: {exc}")
+
     print(
         f"\n{'═' * 40}\n"
         f"  Training Summary\n"
@@ -619,6 +629,7 @@ def train(
         f"  Metrics:         {metrics_path}\n"
         f"  Samples:         {run_dir / 'samples'}\n"
         f"  Report:          {report_path}\n"
+        f"  Full report:     {comprehensive_report_path or '-'}\n"
         f"{'═' * 40}"
     )
     return run_dir

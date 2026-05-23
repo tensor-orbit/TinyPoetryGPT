@@ -4,15 +4,15 @@
 
 ## 1. 为什么选择云端 GPU 训练
 1. **硬件加速**：Colab 免费提供的 NVIDIA T4 GPU（约 15GB 显存）与 L4/A100，相比于本地 CPU 和低配 MPS，能提供 5~20 倍的 FP32/FP16 训练加速。
-2. **支持更大参数量**：当模型规模提升至大参数量配置时（如 `configs/pretrain_char_qijue_large.yaml`，当前七绝词表下约 29M 参数），云端显卡能更轻松地承载大批次（Batch Size）的密集张量计算。
+2. **支持更大参数量**：当模型规模提升至大参数量配置时（如 `configs/pretrain_colab_large.yaml`，当前七绝词表下约 29M 参数），云端显卡能更轻松地承载大批次（Batch Size）的密集张量计算。
 3. **环境隔离**：无需担心本地 PyTorch、MPS 驱动或依赖包冲突。
 
 ## 2. 核心训练路线
 
-### 路线 A：相同规模对标实验 (MacBook MPS vs Colab CUDA)
-为了展示异构设备在相同种子、相同步数下的训练效率，项目预设了两个完全对称的配置文件：
-*   **MacBook 端**：`configs/pretrain_char_qijue_mps.yaml`
-*   **Colab 端**：`configs/pretrain_char_qijue_cuda.yaml`
+### 路线 A：MPS 大规格 vs Colab 大规格
+为了展示本地 MPS 和云端 CUDA 在训练效率与生成质量上的差异，项目保留两个大规格配置：
+*   **MacBook 端**：`configs/pretrain_mps_large.yaml`
+*   **Colab 端**：`configs/pretrain_colab_large.yaml`
 
 运行后可使用以下指令生成对比分析：
 ```bash
@@ -20,10 +20,10 @@ make compare-runs
 ```
 该命令会自动比对二者的 Loss 收敛曲线和单位步数耗时（Tokens/sec），并输出为 Markdown 报告。
 
-### 路线 B：大模型大规模预训练
-在 Colab GPU 显存富余的情况下，推荐直接运行大模型配置：
+### 路线 B：Colab 大规格预训练
+在 Colab GPU 显存富余的情况下，推荐直接运行云端大规格配置：
 ```bash
-make train-qijue-large
+make train-colab-large
 ```
 
 ---
@@ -68,7 +68,7 @@ REPO_URL="https://github.com/YOUR_GITHUB_USER/TinyPoetryGPT.git"
 ### 第六步：启动训练
 使用后台无缓冲模式运行以防 Colab 输出截断：
 ```bash
-!python -u src/train_pretrain.py --config configs/pretrain_char_qijue_large.yaml
+!python -u src/train_pretrain.py --config configs/pretrain_colab_large.yaml
 ```
 
 ---

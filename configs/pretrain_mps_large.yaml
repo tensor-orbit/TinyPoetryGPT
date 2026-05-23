@@ -1,6 +1,7 @@
-# MacBook MPS 对比实验配置。
-# 和 Colab CUDA 配置保持同一数据、同一模型规模、同一训练步数，只显式指定设备和 run_name。
-run_name: qijue_mac_mps
+# MPS 大规格七言绝句预训练配置。
+# 目标：本地 MacBook 上约 2 小时级别的质量训练，适合文章素材和效果观察。
+# 当前实测参考：约 8.7M 参数，5000 optimizer steps，MPS 约 2 小时左右，视机器和后台负载而定。
+run_name: qijue_mps_large
 seed: 1337
 
 data:
@@ -8,16 +9,16 @@ data:
   block_size: 128
 
 model:
-  n_layer: 4
-  n_head: 4
-  n_embd: 256
+  n_layer: 5
+  n_head: 5
+  n_embd: 320
   dropout: 0.15
 
 train:
-  token_block_batch_size: 32
+  token_block_batch_size: 24
   gradient_accumulation_steps: 2
-  max_optimizer_steps: 3000
-  learning_rate: 0.0003
+  max_optimizer_steps: 5000
+  learning_rate: 0.00025
   weight_decay: 0.1
   beta1: 0.9
   beta2: 0.95

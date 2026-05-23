@@ -34,7 +34,7 @@ python src/scripts/build_char_dataset.py --raw-dir data/examples --out-dir data/
 python src/train_pretrain.py --config configs/smoke_test.yaml
 
 # 采样
-python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五言绝句 --mood 热血
+python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme 自然 --style 七言绝句 --mood 闲适 --keywords 山,月,风
 
 # 可视化
 python src/scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
@@ -51,18 +51,16 @@ make data             # 构建样例数据集
 make download-open-chinese # 下载 open-chinese/poetry-collection 分卷数据
 make inspect-open-chinese  # 审计 open-chinese 数据分布
 make data-qijue       # 构建唐/宋七言绝句专用数据集
-make train            # 默认训练七言绝句专用模型
-make train-qijue      # make train 的显式名称
-make train-mac        # MacBook MPS 对比实验
-make train-colab      # Colab CUDA 对比实验
-make train-qijue-large # Colab 上更大参数量的七绝训练
-make train-qijue-quick # 快速验证七绝训练流程
+make train            # 默认 MPS 中量级训练
+make train-mps-medium # MPS 中量级训练，约 5.2M 参数
+make train-mps-large  # MPS 大规格训练，约 8.7M 参数，约 2 小时
+make train-colab-large # Colab CUDA 大规格训练，约 29M 参数
 make train-smoke      # CPU smoke test
 make sample           # 采样
 make sample-qijue     # 使用结构约束采样七言绝句
 make plot             # 绘制 loss 曲线
 make compare          # checkpoint 对比
-make compare-runs     # MacBook MPS vs Colab CUDA 训练对比
+make compare-runs     # MPS 大规格 vs Colab 大规格训练对比
 make evaluate         # 生成格式、重复和近邻检查
 make test             # 运行测试
 make lint             # ruff 检查
@@ -114,7 +112,7 @@ make sample-qijue
 
 # 自定义内容：
 python src/sample_regulated.py \
-  --ckpt outputs/runs/qijue_char/ckpt_final.pt \
+  --ckpt outputs/runs/qijue_mps_medium/ckpt_final.pt \
   --style 七言绝句 \
   --dynasty 唐 \
   --topic 春雨 \
@@ -129,39 +127,48 @@ python src/sample_regulated.py \
 
 ```text
 data/processed/char_qijue/
-outputs/runs/qijue_char/
+outputs/runs/qijue_mps_medium/
 ```
 
 七绝模型目前主要通过 `题目` 和可选起句控制内容。`--topic` 会写入训练中存在的
 `题目` 字段；`--first-line` 会直接作为正文第一句，让后续生成围绕起句展开。
 
-## Compare MacBook And Colab
+## Training Scales
 
-为了对比设备效率和生成质量，项目保留两份参数完全对齐的七绝训练配置：
+训练入口收敛为 4 个档位：
 
 ```bash
-# MacBook，本地 MPS
-make train-mac
+# 1. CPU 冒烟测试：只验证链路
+make train-smoke
 
-# Colab，CUDA GPU
-make train-colab
+# 2. MPS 中量级：默认正式训练，适合日常迭代
+make train
+
+# 3. MPS 大规格：本地约 2 小时训练，适合文章素材和质量观察
+make train-mps-large
+
+# 4. Colab 大规格：云端 CUDA 训练更大模型
+make train-colab-large
 
 # 两边都跑完后生成对比表
 make compare-runs
 ```
 
-对比默认使用相同数据集、相同模型规模、相同 optimizer steps 和相同 seed，只改变
-`runtime.device` 与 `run_name`：
+配置文件对应关系：
 
-- MacBook: `configs/pretrain_char_qijue_mps.yaml` → `outputs/runs/qijue_mac_mps/`
-- Colab: `configs/pretrain_char_qijue_cuda.yaml` → `outputs/runs/qijue_colab_cuda/`
+| 训练档位 | 配置 | 输出目录 | 用途 |
+|---|---|---|---|
+| smoke | `configs/smoke_test.yaml` | `outputs/runs/smoke/` | 快速验证训练链路 |
+| MPS medium | `configs/pretrain_mps_medium.yaml` | `outputs/runs/qijue_mps_medium/` | 默认本地训练 |
+| MPS large | `configs/pretrain_mps_large.yaml` | `outputs/runs/qijue_mps_large/` | 本地约 2 小时质量训练 |
+| Colab large | `configs/pretrain_colab_large.yaml` | `outputs/runs/qijue_colab_large/` | 云端大规格训练 |
 
 训练结束会写出 `run_config.json` 和 `final_summary.json`，`compare-runs` 会汇总参数量、
 tokens/sec、总耗时、best val loss，以及可选的生成评分。若要比较生成质量，先分别运行：
 
 ```bash
-python src/scripts/evaluate_generation.py --ckpt outputs/runs/qijue_mac_mps/ckpt_final.pt --raw-dir data/raw/open_chinese --device mps
-python src/scripts/evaluate_generation.py --ckpt outputs/runs/qijue_colab_cuda/ckpt_final.pt --raw-dir data/raw/open_chinese --device cuda
+python src/scripts/evaluate_generation.py --ckpt outputs/runs/qijue_mps_large/ckpt_final.pt --raw-dir data/raw/open_chinese --device mps
+python src/scripts/evaluate_generation.py --ckpt outputs/runs/qijue_colab_large/ckpt_final.pt --raw-dir data/raw/open_chinese --device cuda
 ```
 
 ## Project Layout

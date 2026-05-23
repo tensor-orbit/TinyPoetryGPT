@@ -1,233 +1,296 @@
 #!/usr/bin/env python3
-"""生成七绝模型的完整评估报告。"""
+"""生成训练 run 的综合评估报告。"""
+
 from __future__ import annotations
 
-import argparse, json, re, subprocess, sys
-from pathlib import Path
+import argparse
+import json
+import subprocess
+import sys
 from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 
-def sample_poem(ckpt: str, topic: str = "", first_line: str = "", seed: int = 42) -> list[str]:
-    cmd = [".venv/bin/python", "src/sample_regulated.py",
-           "--ckpt", ckpt, "--style", "七言绝句", "--dynasty", "唐", "--seed", str(seed)]
-    if topic: cmd += ["--topic", topic]
-    if first_line: cmd += ["--first-line", first_line]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-    return [l.strip() for l in r.stdout.split("\n") if l.strip() and not l.startswith("OMP:")]
+def load_json(path: Path) -> dict[str, Any]:
+    """读取 JSON 文件；不存在时返回空字典。"""
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_metrics(path: Path) -> list[dict[str, Any]]:
+    """读取 metrics.jsonl。"""
+    if not path.exists():
+        return []
+    records = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                records.append(json.loads(line))
+    return records
+
+
+def sample_poem(
+    ckpt: Path,
+    topic: str = "",
+    first_line: str = "",
+    seed: int = 42,
+) -> list[str]:
+    """调用结构约束采样脚本，生成一首七言绝句。"""
+    cmd = [
+        sys.executable,
+        "src/sample_regulated.py",
+        "--ckpt",
+        str(ckpt),
+        "--style",
+        "七言绝句",
+        "--dynasty",
+        "唐",
+        "--seed",
+        str(seed),
+    ]
+    if topic:
+        cmd.extend(["--topic", topic])
+    if first_line:
+        cmd.extend(["--first-line", first_line])
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+    return [
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.strip() and not line.startswith("OMP:")
+    ]
 
 
 def get_sample(run_dir: Path, step: int) -> list[str] | None:
+    """从训练中的 sample markdown 提取正文行。"""
     path = run_dir / "samples" / f"step_{step:06d}.md"
     if not path.exists():
         return None
-    text = path.read_text()
-    idx = text.rfind("正文：\n")
-    if idx == -1: return None
-    segment = text[idx + 4:]
-    end_idx = segment.find("<|end|>")
-    if end_idx == -1: return None
-    body = segment[:end_idx].strip()
-    return [l.strip() for l in body.split("\n") if l.strip()]
+    text = path.read_text(encoding="utf-8")
+    marker = "正文：\n"
+    index = text.rfind(marker)
+    if index == -1:
+        return None
+    segment = text[index + len(marker) :]
+    end_index = segment.find("<|end|>")
+    if end_index == -1:
+        return None
+    body = segment[:end_index].strip()
+    return [line.strip() for line in body.splitlines() if line.strip()]
 
 
-def make_report(run_dir: Path, ckpt: Path | None = None) -> Path:
-    # 优先使用最优 checkpoint，回退到 final
+def available_sample_steps(run_dir: Path) -> list[int]:
+    """返回 run 目录中已经落盘的 sample step。"""
+    sample_dir = run_dir / "samples"
+    if not sample_dir.exists():
+        return []
+    steps = []
+    for path in sample_dir.glob("step_*.md"):
+        try:
+            steps.append(int(path.stem.removeprefix("step_")))
+        except ValueError:
+            continue
+    return sorted(steps)
+
+
+def format_value(value: Any, default: str = "-") -> str:
+    """把报告表格中的值格式化为字符串。"""
+    if value is None:
+        return default
+    if isinstance(value, float):
+        return f"{value:.4f}"
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
+def make_report(
+    run_dir: str | Path,
+    ckpt: str | Path | None = None,
+    live_samples: bool = False,
+) -> Path:
+    """从 run 目录生成综合评估报告。"""
+    path = Path(run_dir)
     if ckpt is None:
-        ckpt_best = run_dir / "ckpt_best.pt"
-        ckpt = ckpt_best if ckpt_best.exists() else (run_dir / "ckpt_final.pt")
-    out = run_dir / "comprehensive_eval.md"
+        best = path / "ckpt_best.pt"
+        ckpt_path = best if best.exists() else path / "ckpt_final.pt"
+    else:
+        ckpt_path = Path(ckpt)
 
-    # ── metrics ──
-    metrics_path = run_dir / "metrics.jsonl"
-    if not metrics_path.exists():
-        out.write_text("# Error\nmetrics.jsonl not found\n")
+    out = path / "comprehensive_eval.md"
+    metrics = read_metrics(path / "metrics.jsonl")
+    if not metrics:
+        out.write_text("# Error\nmetrics.jsonl not found or empty\n", encoding="utf-8")
         return out
-    metrics = [json.loads(l) for l in metrics_path.read_text().strip().split("\n") if l]
-    best_val = min(m["best_val_loss"] for m in metrics)
-    best_step = min(metrics, key=lambda m: m["best_val_loss"])
-    final_m = metrics[-1]
-    first_val = metrics[0]["val_loss"]
-    train_tokens = 7072015
-    avg_tps = sum(m["tokens_per_sec"] for m in metrics[1:]) / max(1, len(metrics) - 1)
-    ckpt_step = 9999  # hardcoded since metrics may be incomplete after resume
 
-    # ── 采样步骤 ──
-    sample_steps = [500, 1250, 2000, 4000, 6000, 7500, 9000, 9999]
+    run_config = load_json(path / "run_config.json")
+    final_summary = load_json(path / "final_summary.json")
+    generation_eval = load_json(path / "generation_eval.json")
+    eval_agg = generation_eval.get("aggregate", {}) if isinstance(generation_eval, dict) else {}
 
-    # ── 主题测试 ──
+    best_record = min(metrics, key=lambda record: float(record.get("val_loss", float("inf"))))
+    first_record = metrics[0]
+    final_record = metrics[-1]
+    final_step = final_summary.get("final_step", final_record.get("step"))
+    train_tokens = run_config.get("train_tokens")
+    tokens_per_step = run_config.get("tokens_per_optimizer_step")
+    estimated_epoch = final_summary.get("estimated_epoch", final_record.get("estimated_epoch"))
+    if estimated_epoch is None and isinstance(train_tokens, int) and isinstance(tokens_per_step, int):
+        estimated_epoch = int(final_step or 0) * tokens_per_step / max(1, train_tokens)
+
+    avg_tps = final_summary.get("avg_tokens_per_sec")
+    if avg_tps is None:
+        speed_records = [float(record["tokens_per_sec"]) for record in metrics[1:] if "tokens_per_sec" in record]
+        avg_tps = sum(speed_records) / len(speed_records) if speed_records else None
+
+    model_config = run_config.get("model_config", {})
+    train_config = run_config.get("train_config", {})
+    sample_config = run_config.get("sample_config", {})
+    prompt = sample_config.get("prompt", "")
+
+    sample_steps = available_sample_steps(path)
+    if len(sample_steps) > 8:
+        stride = max(1, len(sample_steps) // 8)
+        sample_steps = sample_steps[::stride]
+        if sample_steps[-1] != available_sample_steps(path)[-1]:
+            sample_steps.append(available_sample_steps(path)[-1])
+
     topics = ["春雨", "秋夜", "离别", "梅花", "雪", "月夜"]
-    topic_results = {t: sample_poem(str(ckpt), topic=t) for t in topics}
+    first_lines = ["一片花飞减却春，", "烟笼寒水月笼沙，", "朝辞白帝彩云间，", "远上寒山石径斜，"]
+    topic_results = {topic: sample_poem(ckpt_path, topic=topic) for topic in topics} if live_samples else {}
+    first_line_results = {
+        line: sample_poem(ckpt_path, first_line=line) for line in first_lines
+    } if live_samples else {}
 
-    # ── 首句测试 ──
-    firstlines = ["一片花飞减却春，", "烟笼寒水月笼沙，", "朝辞白帝彩云间，", "远上寒山石径斜，"]
-    first_results = {f: sample_poem(str(ckpt), first_line=f) for f in firstlines}
+    lines: list[str] = []
 
-    # ── 评估指标 ──
-    eval_json = run_dir / "generation_eval.json"
-    eval_agg = {}
-    if eval_json.exists():
-        d = json.loads(eval_json.read_text())
-        eval_agg = d.get("aggregate", d) if isinstance(d, dict) else {}
+    def add(text: str = "") -> None:
+        lines.append(text)
 
-    # ── 写报告 ──
-    w = []
-    def L(s=""): w.append(s)
+    add("# TinyPoetryGPT 训练综合报告")
+    add("")
+    add(
+        f"> checkpoint: `{ckpt_path}` | step: **{format_value(final_step)}** | "
+        f"生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+    )
+    add("")
+    add("## 1. 训练配置")
+    add("")
+    add("| 项目 | 值 |")
+    add("|------|-----|")
+    add(f"| run_name | {run_config.get('run_name', path.name)} |")
+    add(f"| device | {run_config.get('device', '-')} |")
+    add(f"| train/val tokens | {format_value(train_tokens)} / {format_value(run_config.get('val_tokens'))} |")
+    add(f"| vocab_size | {format_value(run_config.get('vocab_size'))} |")
+    add(f"| 模型参数 | {format_value(run_config.get('params'))} |")
+    add(
+        "| 模型结构 | "
+        f"layers={model_config.get('n_layer', '-')} "
+        f"heads={model_config.get('n_head', '-')} "
+        f"embd={model_config.get('n_embd', '-')} "
+        f"block={run_config.get('token_block_size', '-')} |"
+    )
+    add(
+        "| token batch | "
+        f"{run_config.get('token_block_batch_size', '-')} blocks x "
+        f"{run_config.get('token_block_size', '-')} tokens x "
+        f"grad_accum {run_config.get('gradient_accumulation_steps', '-')} |"
+    )
+    add(f"| tokens/step | {format_value(tokens_per_step)} |")
+    add(f"| learning_rate | {format_value(train_config.get('learning_rate'))} |")
+    add(f"| 训练步数 | {format_value(final_step)} |")
+    add(f"| 估算 epoch | {format_value(estimated_epoch)} |")
+    add(f"| 初始 val loss | {format_value(first_record.get('val_loss'))} |")
+    add(f"| 最优 val loss | {format_value(final_summary.get('best_val_loss', best_record.get('val_loss')))} |")
+    add(f"| 最优记录 step | {format_value(best_record.get('step'))} |")
+    add(f"| 最终 val loss | {format_value(final_record.get('val_loss'))} |")
+    add(f"| 平均吞吐 | {format_value(avg_tps)} tok/s |")
+    add("")
+    if prompt:
+        add("### 训练监测 Prompt")
+        add("")
+        add("```text")
+        add(prompt.strip())
+        add("```")
+        add("")
 
-    L("# TinyPoetryGPT 七言绝句模型评估报告")
-    L("")
-    L(f"> checkpoint: `{ckpt}` | step: **{ckpt_step:,}** | 生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-    L("")
+    add("## 2. Loss 收敛")
+    add("")
+    add("| step | train loss | val loss | best val | tok/s |")
+    add("|------:|----------:|---------:|---------:|------:|")
+    stride = max(1, len(metrics) // 10)
+    for record in metrics[::stride]:
+        add(
+            f"| {record.get('step', '-')} | "
+            f"{format_value(record.get('train_loss'))} | "
+            f"{format_value(record.get('val_loss'))} | "
+            f"{format_value(record.get('best_val_loss'))} | "
+            f"{format_value(record.get('tokens_per_sec'))} |"
+        )
 
-    # ─── 1. 训练配置与结果 ───
-    L("## 1. 训练配置")
-    L("")
-    L("| 项目 | 值 |")
-    L("|------|-----|")
-    L(f"| 数据集 | 82,814 首唐诗宋七绝 (open-chinese/poetry-collection) |")
-    L(f"| 词表大小 | 7,908 |")
-    L(f"| 模型参数 | **8,736,960** (5 层 / 5 头 / 320 维) |")
-    L(f"| block size | 128 |")
-    L(f"| token_block_batch × grad_accum | 24 × 2 = 6,144 tok/step |")
-    L(f"| 训练步数 | {ckpt_step:,} |")
-    L(f"| 估算 epoch | {ckpt_step * final_m['tokens_per_optimizer_step'] / train_tokens:.1f} |")
-    L(f"| 初始 val loss | {first_val:.4f} |")
-    L(f"| 最优 val loss | **{best_val:.4f}** @ step {best_step['step']} |")
-    L(f"| 最终 val loss | {final_m['val_loss']:.4f} |")
-    L(f"| 平均吞吐 | {avg_tps:,.0f} tok/s |")
-    L("")
-    L("### 训练 Prompt")
-    L("")
-    L("```text")
-    L("<|poem|>")
-    L("体裁：七言绝句")
-    L("朝代：唐")
-    L("作者：")
-    L("题目：春雨")
-    L("正文：")
-    L("```")
-    L("")
-    L("每首训练样本按此格式：")
-    L("- `体裁`：从 `classify_style()` 自动识别（4 行 × 7 字 → 七言绝句）")
-    L("- `朝代`：从 open-chinese `dynasty` 字段继承（唐/宋）")
-    L("- `题目`：从 open-chinese `title` 字段继承")
-    L("- 训练中采样 prompt 固定用 `题目：春雨`，不影响梯度，仅用于监测")
-
-    # ─── 2. Loss 收敛 ───
-    L("")
-    L("## 2. Loss 收敛")
-    L("")
-    L("| step | train loss | val loss | best val | tok/s |")
-    L("|------:|----------:|---------:|---------:|------:|")
-    for m in metrics[::max(1, len(metrics)//10)]:
-        L(f"| {m['step']:>6} | {m['train_loss']:.4f} | {m['val_loss']:.4f} | {m['best_val_loss']:.4f} | {m['tokens_per_sec']:,.0f} |")
-
-    # ─── 3. 采样递进 ───
-    L("")
-    L("## 3. 训练中采样质量递进")
-    L("")
-    L("| step | 诗句（前两行） | 质量 |")
-    L("|-----:|---|:--:|")
+    add("")
+    add("## 3. 训练中采样质量递进")
+    add("")
+    add("| step | 诗句预览 |")
+    add("|-----:|---|")
     for step in sample_steps:
-        poem = get_sample(run_dir, step)
-        if poem and len(poem) >= 2:
-            preview = "　".join(poem[:2])[:40]
-            mk = "..." if step <= 500 else "✓"
-            L(f"| {step} | {preview} | {mk} |")
+        poem = get_sample(path, step)
+        if poem:
+            add(f"| {step} | {' '.join(poem[:2])[:60]} |")
 
-    # ─── 4. 评估 ───
-    L("")
-    L("## 4. 模型输出质量评估")
-    L("")
+    add("")
+    add("## 4. 自动化质量指标")
+    add("")
+    if eval_agg:
+        add("| 指标 | 值 |")
+        add("|------|-----|")
+        add(f"| avg_quality_score | {format_value(eval_agg.get('avg_quality_score'))} |")
+        add(f"| format_valid_rate | {format_value(eval_agg.get('format_valid_rate'))} |")
+        add(f"| end_token_rate | {format_value(eval_agg.get('end_token_rate'))} |")
+        add(f"| avg_ngram_repeat_ratio | {format_value(eval_agg.get('avg_ngram_repeat_ratio'))} |")
+        add(f"| avg_keyword_hit_rate | {format_value(eval_agg.get('avg_keyword_hit_rate'))} |")
+        add(f"| max_nearest_reference_similarity | {format_value(eval_agg.get('max_nearest_reference_similarity'))} |")
+    else:
+        add("尚未找到 `generation_eval.json`。可先运行 `make evaluate CKPT=...`。")
 
-    # 4.1 自动化指标
-    L("### 4.1 自动化指标")
-    L("")
-    L("| 指标 | 值 | 说明 |")
-    L("|------|-----|------|")
-    es = eval_agg.get("avg_score", "N/A")
-    et = eval_agg.get("end_token_rate", "N/A")
-    rr = eval_agg.get("avg_ngram_repeat_ratio", "N/A")
-    ns = eval_agg.get("max_nearest_ref_similarity", "N/A")
-    L(f"| 综合评分 | {es} / 5 | 格式+重复+关键词启发式 |")
-    L(f"| end token 率 | {et} | poem-end 标记正确率 |")
-    L(f"| n-gram 重复率 | {rr} | 低为好 |")
-    L(f"| 近邻相似度 | {ns} | 与训练集最近样本距离 |")
-    flags = eval_agg.get("flags", {})
-    flag_text = ", ".join(k for k, v in flags.items() if v) or "无"
-    L(f"| 风险标记 | {flag_text} | |")
+    add("")
+    add("## 5. 结构约束采样检查")
+    add("")
+    if live_samples:
+        add("### 题目响应")
+        add("")
+        for topic, poem in topic_results.items():
+            add(f"**题目：{topic}**")
+            for line in poem:
+                add(f"> {line}")
+            add("")
+        add("### 首句续写")
+        add("")
+        for first_line, poem in first_line_results.items():
+            add(f"**起句** `{first_line}`")
+            for line in poem[1:] if len(poem) >= 2 else poem:
+                add(f"> {line}")
+            add("")
+    else:
+        add("默认报告不额外调用采样脚本。需要现场采样时运行：")
+        add("")
+        add("```bash")
+        add(f"python src/scripts/make_comprehensive_report.py --run-dir {path} --live-samples")
+        add("```")
 
-    # 4.2 测试 prompt
-    L("")
-    L("### 4.2 测试 Prompt")
-    L("")
-    L("**起句续写测试**使用 `sample_regulated.py`，prompt 与训练格式一致，通过 `--first-line` 注入首句：")
-    L("")
-    L("```text")
-    L("<|poem|>")
-    L("体裁：七言绝句")
-    L("朝代：唐")
-    L("作者：")
-    L("题目：通用")
-    L("正文：")
-    L("{首句}")
-    L("```")
-    L("")
-    L("**题目响应测试**仅改变 `题目` 字段，其余不变：")
-    L("")
-    L("```text")
-    L("<|poem|>")
-    L("体裁：七言绝句")
-    L("朝代：唐")
-    L("作者：")
-    L("题目：{春雨 / 秋夜 / 离别 / 梅花 / 雪 / 月夜}")
-    L("正文：")
-    L("```")
-
-    # 4.3 题目测试
-    L("")
-    L("### 4.3 不同题目响应")
-    L("")
-    for topic, lines in topic_results.items():
-        L(f"**题目：{topic}**")
-        for line in lines:
-            L(f"> {line}")
-        L("")
-
-    # 4.4 首句测试
-    L("### 4.4 首句续写")
-    L("")
-    for first, lines in first_results.items():
-        L(f"**起句** `{first}`")
-        remaining = lines[1:] if len(lines) >= 2 else []
-        if remaining:
-            for line in remaining:
-                L(f"> {line}")
-        else:
-            L("> *(未能生成)*")
-        L("")
-
-    # ─── 5. 能力总结 ───
-    L("## 5. 能力总结")
-    L("")
-    L("| 能力 | 状态 | 说明 |")
-    L("|------|:--:|------|")
-    L("| 4 行 × 7 字格式 | ✅ | 100% 输出规范七绝 |")
-    L("| poem/end 标记 | ✅ | 边界标记正确 |")
-    L("| 起句续写 | ✅ | 给定首句语义连贯续写 |")
-    L("| 题目语义控制 | ⚠️ | 区分度有限 |")
-    L("| 诗句多样性 | ⚠️ | 第三句有模板化倾向 |")
-    L("| 无数据背诵 | ✅ | 近邻相似度 0.00 |")
-
-    out.write_text("\n".join(w) + "\n", encoding="utf-8")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out
 
 
 def main() -> None:
+    """命令行入口。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True, help="Training run directory")
-    parser.add_argument("--ckpt", type=Path, default=None, help="Checkpoint path (default: run_dir/ckpt_final.pt)")
+    parser.add_argument("--ckpt", type=Path, default=None, help="Checkpoint path")
+    parser.add_argument("--live-samples", action="store_true", help="Run extra regulated sampling checks")
     args = parser.parse_args()
-    out = make_report(args.run_dir, args.ckpt)
+    out = make_report(args.run_dir, args.ckpt, live_samples=args.live_samples)
     print(f"Report: {out} ({out.stat().st_size:,} bytes)", file=sys.stderr)
 
 

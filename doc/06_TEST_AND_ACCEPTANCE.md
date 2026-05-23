@@ -136,7 +136,7 @@ tests/test_generation_evaluation.py
 ```bash
 python src/scripts/build_char_dataset.py --raw-dir data/examples --out-dir tmp/poetry_processed
 python src/train_pretrain.py --config configs/smoke_test.yaml
-python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五言绝句 --mood 热血
+python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme 自然 --style 七言绝句 --mood 闲适 --keywords 山,月,风
 ```
 
 成功标准：

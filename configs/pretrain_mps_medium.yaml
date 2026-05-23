@@ -1,5 +1,7 @@
-# 七言绝句专用字符级预训练配置。
-run_name: qijue_char
+# MPS 中量级七言绝句预训练配置。
+# 目标：本地 MacBook 上较快完成一次有观察价值的训练，适合作为默认正式训练。
+# 当前实测参考：约 5.2M 参数，3000 optimizer steps，MPS 约 15-25 分钟，视机器和后台负载而定。
+run_name: qijue_mps_medium
 seed: 1337
 
 data:
@@ -40,6 +42,6 @@ sample:
     正文：
 
 runtime:
-  device: auto
+  device: mps
   dtype: float32
   compile: false

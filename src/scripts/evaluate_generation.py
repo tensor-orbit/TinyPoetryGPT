@@ -41,7 +41,7 @@ DEFAULT_PROMPTS: list[dict[str, str]] = [
         "mood": "闲适",
         "keywords": "山,月,风",
     },
-    # 路线 B：七绝预训练体裁专属模板（用于 qijue_char 模型评估）
+    # 路线 B：七绝预训练体裁专属模板（用于七绝模型评估）
     {
         "prompt": "<|poem|>\n体裁：七言绝句\n朝代：唐\n作者：\n题目：春雨\n正文：\n",
         "keywords": "春,雨,花,风",

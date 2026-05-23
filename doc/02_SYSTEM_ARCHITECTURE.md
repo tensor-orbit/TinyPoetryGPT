@@ -49,10 +49,9 @@ tiny-poetry-gpt/
 
   configs/
     smoke_test.yaml
-    pretrain_char_qijue.yaml
-    pretrain_char_qijue_quick.yaml
-    pretrain_char_qijue_mps.yaml
-    pretrain_char_qijue_cuda.yaml
+    pretrain_mps_medium.yaml
+    pretrain_mps_large.yaml
+    pretrain_colab_large.yaml
 
   data/
     examples/
@@ -126,8 +125,8 @@ make evaluate
 ### 4.3 MacBook / Colab 对比
 
 ```bash
-make train-mac
-make train-colab
+make train-mps-large
+make train-colab-large
 make compare-runs
 ```
 

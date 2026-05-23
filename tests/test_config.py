@@ -38,7 +38,7 @@ def test_load_yaml_config(project_root: Path) -> None:
 def test_smoke_and_qijue_sample_prompts_show_two_training_formats(project_root: Path) -> None:
     """smoke 与正式七绝配置使用不同 prompt，用来对比两条数据格式路线。"""
     smoke = load_yaml_config(project_root / "configs" / "smoke_test.yaml")
-    qijue = load_yaml_config(project_root / "configs" / "pretrain_char_qijue.yaml")
+    qijue = load_yaml_config(project_root / "configs" / "pretrain_mps_medium.yaml")
 
     assert "主题：自然" in smoke["sample"]["prompt"]
     assert "风格：七言绝句" in smoke["sample"]["prompt"]
@@ -46,6 +46,17 @@ def test_smoke_and_qijue_sample_prompts_show_two_training_formats(project_root: 
     assert "体裁：七言绝句" in qijue["sample"]["prompt"]
     assert "题目：春雨" in qijue["sample"]["prompt"]
     assert "主题：" not in qijue["sample"]["prompt"]
+
+
+def test_training_configs_are_converged(project_root: Path) -> None:
+    """训练配置只保留 smoke、MPS 中量级、MPS 大规格和 Colab 大规格。"""
+    config_names = sorted(path.name for path in (project_root / "configs").glob("*.yaml"))
+    assert config_names == [
+        "pretrain_colab_large.yaml",
+        "pretrain_mps_large.yaml",
+        "pretrain_mps_medium.yaml",
+        "smoke_test.yaml",
+    ]
 
 
 def test_build_gpt_config(sample_config_dict: dict) -> None:

@@ -348,7 +348,7 @@ style == "七言绝句"
 3. 新增 `src/scripts/build_poetry_collection_dataset.py`，支持 `--style`、`--dynasty`、`--collection`。
 4. 增加 `data.processed_dir` 多目录支持或 Makefile 目标：`make data-qijue`。
 5. 新增 `src/sample_regulated.py`，先实现七绝硬格式采样。
-6. 新增 `configs/pretrain_char_qijue.yaml`。
-7. 把 README 的正式训练路线收敛为 `make train` / `make train-qijue`。
+6. 保留 3 个正式训练配置：`pretrain_mps_medium.yaml`、`pretrain_mps_large.yaml`、`pretrain_colab_large.yaml`。
+7. 把 README 的正式训练路线收敛为 `make train`、`make train-mps-large`、`make train-colab-large`。
 
 这样项目会从“能训练一个古诗字符模型”升级为“能解释训练链路，并且有一条更合理的古诗生成路线”。

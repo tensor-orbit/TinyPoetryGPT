@@ -1,6 +1,7 @@
-# 大一号的七言绝句配置，用于 MPS 本地和 Colab CUDA 做效果对比。
-# 5 层 / 5 头 / 320 维 → ~8.5M 参数，MPS 约 40 分钟。
-run_name: qijue_char_plus
+# Colab CUDA 大规格七言绝句预训练配置。
+# 目标：云端 GPU 上训练更大模型，用于和本地 MPS 大规格训练做速度与质量对比。
+# 当前七绝词表下约 29M 参数；推荐在 T4/L4/A100 等 CUDA 运行时使用。
+run_name: qijue_colab_large
 seed: 1337
 
 data:
@@ -8,16 +9,16 @@ data:
   block_size: 128
 
 model:
-  n_layer: 5
-  n_head: 5
-  n_embd: 320
-  dropout: 0.15
+  n_layer: 8
+  n_head: 8
+  n_embd: 512
+  dropout: 0.1
 
 train:
-  token_block_batch_size: 24
-  gradient_accumulation_steps: 2
+  token_block_batch_size: 64
+  gradient_accumulation_steps: 4
   max_optimizer_steps: 6000
-  learning_rate: 0.00025
+  learning_rate: 0.0002
   weight_decay: 0.1
   beta1: 0.9
   beta2: 0.95
@@ -41,6 +42,6 @@ sample:
     正文：
 
 runtime:
-  device: auto
+  device: cuda
   dtype: float32
   compile: false
