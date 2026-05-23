@@ -8,6 +8,7 @@ import torch
 
 from model import GPT, GPTConfig
 from sample import build_prompt, decode_ids, encode_text, generate_text, truncate_after_end
+from train_pretrain import write_sample
 
 
 def test_generate_length() -> None:
@@ -64,3 +65,25 @@ def test_checkpoint_generate_text(tmp_path: Path) -> None:
     torch.save(ckpt, ckpt_path)
     text = generate_text(ckpt_path, build_prompt(prompt="ABC"), max_new_tokens=3, top_k=2)
     assert len(text) >= 3
+
+
+def test_training_sample_uses_chinese_prompt_and_truncates(tmp_path: Path) -> None:
+    """训练过程样例使用中文 prompt，并只保留第一首诗。"""
+    chars = sorted(set("<|poem|><|end|>\n主题：自然风格七言绝句情绪闲适关键词山月正文春。夏"))
+    stoi = {char: index for index, char in enumerate(chars)}
+    vocab = {
+        "stoi": stoi,
+        "itos": {str(index): char for char, index in stoi.items()},
+    }
+    config = GPTConfig(vocab_size=len(chars), block_size=32, n_layer=1, n_head=1, n_embd=12, dropout=0.0)
+    model = GPT(config)
+    out = write_sample(
+        tmp_path / "sample.md",
+        model,
+        vocab,
+        "cpu",
+        0,
+        {"max_new_tokens": 8, "temperature": 1.0, "top_k": 5},
+    )
+    assert "Transformer" not in out
+    assert out.count("<|poem|>") <= 1

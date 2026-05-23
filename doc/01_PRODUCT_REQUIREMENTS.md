@@ -7,8 +7,8 @@ Tiny PoetryGPT：一个用于训练中文诗歌字符级语言模型的小型代
 ## 2. 项目定位
 
 Tiny PoetryGPT 把语言模型训练流程压缩到一个可读、可运行的本地工程中。
-代码覆盖从样例语料到数据构建、模型定义、训练、checkpoint、采样和 Web UI
-的完整链路。
+代码覆盖从样例语料到数据构建、模型定义、训练、checkpoint、采样、评估和
+设备对比的完整链路。
 
 项目重点是代码结构清晰、命令可复现、训练流程可检查，而不是追求生成质量或
 生产级性能。
@@ -26,7 +26,6 @@ Tiny PoetryGPT 把语言模型训练流程压缩到一个可读、可运行的�
 - 支持命令行采样生成
 - 支持 checkpoint 生成结果对比
 - 支持 loss 曲线绘制
-- 支持 Gradio Web UI
 - 提供 CPU smoke test、MacBook 本地配置和 Colab 配置
 
 ## 4. 非目标
@@ -40,6 +39,7 @@ Tiny PoetryGPT 把语言模型训练流程压缩到一个可读、可运行的�
 - 多卡并行
 - BPE tokenizer
 - 复杂服务化部署
+- Web UI 产品化界面
 - 生产级权限系统
 
 ## 5. 使用场景
@@ -67,7 +67,7 @@ Tiny PoetryGPT 把语言模型训练流程压缩到一个可读、可运行的�
 - `python -m compileall .` 可以通过
 - CPU smoke test 可以完成训练并保存 checkpoint
 - `sample.py` 可以加载 checkpoint 并输出文本
-- `scripts/plot_loss.py` 可以根据 `metrics.jsonl` 绘制 loss 曲线
+- `src/scripts/plot_loss.py` 可以根据 `metrics.jsonl` 绘制 loss 曲线
 
 ## 7. 生成质量边界
 

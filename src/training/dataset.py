@@ -14,7 +14,7 @@ def load_meta(processed_dir: str | Path) -> dict[str, Any]:
     """读取处理后数据集的元信息。"""
     meta_path = Path(processed_dir) / "meta.json"
     if not meta_path.exists():
-        raise FileNotFoundError(f"Missing {meta_path}. Run scripts/build_char_dataset.py first.")
+        raise FileNotFoundError(f"Missing {meta_path}. Run src/scripts/build_char_dataset.py first.")
     return json.loads(meta_path.read_text(encoding="utf-8"))
 
 

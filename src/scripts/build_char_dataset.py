@@ -196,7 +196,20 @@ def read_raw_samples(raw_dir: str | Path) -> list[PoemSample]:
     return samples
 
 
-def filter_samples(samples: Iterable[PoemSample]) -> tuple[list[PoemSample], dict[str, Any]]:
+def is_regulated(body: str) -> bool:
+    """判断诗体是否规整：每半句必须恰好 5 或 7 个汉字。"""
+    halves = re.split(r"[，。！？；、\n]", body)
+    for half in halves:
+        chars = re.findall(r"[一-鿿]", half)
+        if chars and len(chars) not in (5, 7):
+            return False
+    return bool(halves)
+
+
+def filter_samples(
+    samples: Iterable[PoemSample],
+    regulated_only: bool = False,
+) -> tuple[list[PoemSample], dict[str, Any]]:
     """过滤非法和重复样本，同时收集数据报告统计。"""
     kept: list[PoemSample] = []
     seen_exact: set[str] = set()
@@ -207,6 +220,7 @@ def filter_samples(samples: Iterable[PoemSample]) -> tuple[list[PoemSample], dic
         "num_dropped_too_short": 0,
         "num_dropped_too_long": 0,
         "num_dropped_invalid": 0,
+        "num_dropped_irregular": 0,
         "num_duplicates": 0,
         "warnings": [],
     }
@@ -221,6 +235,9 @@ def filter_samples(samples: Iterable[PoemSample]) -> tuple[list[PoemSample], dic
             continue
         if invalid_char_ratio(body) > 0.2:
             report["num_dropped_invalid"] += 1
+            continue
+        if regulated_only and not is_regulated(body):
+            report["num_dropped_irregular"] += 1
             continue
         normalized = normalize_for_dedupe(body)
         if body in seen_exact or normalized in seen_normalized:
@@ -287,12 +304,13 @@ def build_dataset(
     out_dir: str | Path,
     val_ratio: float = 0.05,
     seed: int = 1337,
+    regulated_only: bool = False,
 ) -> dict[str, Any]:
     """根据原始样本构建 train/val bin 文件和元信息。"""
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     raw_samples = read_raw_samples(raw_dir)
-    samples, report = filter_samples(raw_samples)
+    samples, report = filter_samples(raw_samples, regulated_only=regulated_only)
     train_samples, val_samples = split_samples(samples, val_ratio=val_ratio, seed=seed)
 
     train_text = "\n".join(format_poem(sample) for sample in train_samples) + "\n"
@@ -341,14 +359,51 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--out-dir", type=Path, required=True, help="Directory for processed files")
     parser.add_argument("--val-ratio", type=float, default=0.05, help="Validation split ratio")
     parser.add_argument("--seed", type=int, default=1337, help="Shuffle seed")
+    parser.add_argument("--quiet", action="store_true", help="Print a single-line summary")
+    parser.add_argument("--json-report", action="store_true", help="Print full dataset report JSON")
+    parser.add_argument("--regulated-only", action="store_true", help="Keep only 五言/七言 regulated verse")
     return parser.parse_args()
+
+
+def format_dataset_summary(report: dict[str, Any], out_dir: str | Path) -> str:
+    """把数据构建报告压缩成适合终端阅读的摘要。"""
+    out_path = Path(out_dir)
+    return (
+        "\n"
+        "Dataset Summary\n"
+        "───────────────\n"
+        f"raw samples:      {report['num_raw_samples']:,}\n"
+        f"kept samples:     {report['num_kept_samples']:,}\n"
+        f"duplicates:       {report['num_duplicates']:,}\n"
+        f"dropped:          short={report['num_dropped_too_short']:,}, long={report['num_dropped_too_long']:,}, invalid={report['num_dropped_invalid']:,}, irregular={report.get('num_dropped_irregular', 0):,}\n"
+        f"train/val tokens: {report['train_tokens']:,} / {report['val_tokens']:,}\n"
+        f"vocab size:       {report['vocab_size']:,}\n"
+        f"output:           {out_path}\n"
+        f"report:           {out_path / 'dataset_report.json'}\n"
+    )
+
+
+def format_dataset_summary_line(report: dict[str, Any], out_dir: str | Path) -> str:
+    """把数据构建报告压缩成一行，适合 Makefile 默认输出。"""
+    return (
+        "[data] "
+        f"kept={report['num_kept_samples']:,}/{report['num_raw_samples']:,} "
+        f"train={report['train_tokens']:,} val={report['val_tokens']:,} "
+        f"vocab={report['vocab_size']:,} "
+        f"report={Path(out_dir) / 'dataset_report.json'}"
+    )
 
 
 def main() -> None:
     """命令行数据构建入口。"""
     args = parse_args()
-    report = build_dataset(args.raw_dir, args.out_dir, args.val_ratio, args.seed)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    report = build_dataset(args.raw_dir, args.out_dir, args.val_ratio, args.seed, args.regulated_only)
+    if args.json_report:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    elif args.quiet:
+        print(format_dataset_summary_line(report, args.out_dir))
+    else:
+        print(format_dataset_summary(report, args.out_dir))
 
 
 if __name__ == "__main__":

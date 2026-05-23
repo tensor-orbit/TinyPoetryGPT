@@ -1,0 +1,46 @@
+# 七言绝句快速验证配置。
+# 用全量唐/宋七绝数据训练一个较小模型，适合当前没有 MPS/CUDA 时先验证流程和生成效果。
+run_name: qijue_char_quick
+seed: 1337
+
+data:
+  processed_dir: data/processed/char_qijue
+  block_size: 128
+
+model:
+  n_layer: 3
+  n_head: 3
+  n_embd: 192
+  dropout: 0.15
+
+train:
+  token_block_batch_size: 24
+  gradient_accumulation_steps: 2
+  max_optimizer_steps: 600
+  learning_rate: 0.0005
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval_optimizer_steps: 50
+  eval_interval_optimizer_steps: 100
+  eval_batches: 20
+  checkpoint_interval_optimizer_steps: 200
+  sample_interval_optimizer_steps: 100
+
+sample:
+  temperature: 0.8
+  top_k: 50
+  max_new_tokens: 160
+  prompt: |
+    <|poem|>
+    体裁：七言绝句
+    朝代：唐
+    作者：
+    题目：春雨
+    正文：
+
+runtime:
+  device: auto
+  dtype: float32
+  compile: false

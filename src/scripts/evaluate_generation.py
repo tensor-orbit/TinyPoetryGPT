@@ -26,6 +26,12 @@ from sample import (
     truncate_after_end,
 )  # noqa: E402
 from scripts.build_char_dataset import clean_text, normalize_for_dedupe, read_raw_samples  # noqa: E402
+from scripts.generation_quality import (  # noqa: E402
+    chinese_char_count,
+    max_char_run,
+    ngram_repeat_ratio,
+    score_poem_generation,
+)
 
 DEFAULT_PROMPTS: list[dict[str, str]] = [
     {
@@ -71,11 +77,6 @@ def split_keywords(keywords: str | None) -> list[str]:
     return [part.strip() for part in re.split(r"[,，、\s]+", keywords) if part.strip()]
 
 
-def chinese_char_count(text: str) -> int:
-    """统计 CJK 中文字符数量。"""
-    return len(re.findall(r"[\u4e00-\u9fff]", text))
-
-
 def generated_body(text: str, prompt: str) -> str:
     """从完整采样文本中截取 prompt 之后、结束标记之前的正文片段。"""
     generated = text[len(prompt) :] if text.startswith(prompt) else text
@@ -86,32 +87,6 @@ def generated_body(text: str, prompt: str) -> str:
     if next_poem_index >= 0:
         generated = generated[:next_poem_index]
     return generated.strip()
-
-
-def ngram_repeat_ratio(text: str, n: int = 4) -> float:
-    """返回重复 n-gram 占比；越高说明越容易打转。"""
-    compact = normalize_for_dedupe(text)
-    if len(compact) < n:
-        return 0.0
-    ngrams = [compact[index : index + n] for index in range(len(compact) - n + 1)]
-    if not ngrams:
-        return 0.0
-    return round(1.0 - len(set(ngrams)) / len(ngrams), 6)
-
-
-def max_char_run(text: str) -> int:
-    """返回同一字符连续重复的最大长度。"""
-    longest = 0
-    current_char = None
-    current_len = 0
-    for char in text:
-        if char == current_char:
-            current_len += 1
-        else:
-            current_char = char
-            current_len = 1
-        longest = max(longest, current_len)
-    return longest
 
 
 def char_ngram_jaccard(left: str, right: str, n: int = 6) -> float:
@@ -189,7 +164,10 @@ def score_generation(
     lines = [line for line in body.splitlines() if line.strip()]
     reference = nearest_reference(body, references or [])
     has_end_token = "<|end|>" in text[len(prompt) :] if text.startswith(prompt) else "<|end|>" in text
+    quality = score_poem_generation(text, prompt=prompt, keywords=keywords)
     return {
+        "quality_score": quality["score"],
+        "quality_components": quality["components"],
         "body": body,
         "format_valid": bool(body and chinese_char_count(body) >= 8 and len(lines) >= 1),
         "has_end_token": has_end_token,
@@ -213,9 +191,11 @@ def aggregate_scores(records: list[dict[str, Any]]) -> dict[str, Any]:
     end_token_rate = mean(1.0 if record["has_end_token"] else 0.0 for record in records)
     avg_repeat = mean(float(record["ngram_repeat_ratio"]) for record in records)
     avg_keyword = mean(float(record["keyword_hit_rate"]) for record in records)
+    avg_quality = mean(float(record["quality_score"]) for record in records)
     max_similarity = max(float(record["nearest_reference"]["similarity"]) for record in records)
     return {
         "num_samples": len(records),
+        "avg_quality_score": round(avg_quality, 6),
         "format_valid_rate": round(format_valid_rate, 6),
         "end_token_rate": round(end_token_rate, 6),
         "avg_keyword_hit_rate": round(avg_keyword, 6),
@@ -313,6 +293,7 @@ def write_markdown(report: dict[str, Any], out_path: str | Path) -> Path:
         f"- Checkpoint: `{report['checkpoint']}`",
         f"- Checkpoint step: `{report.get('checkpoint_step')}`",
         f"- Samples: {aggregate.get('num_samples', 0)}",
+        f"- Avg quality score: {aggregate.get('avg_quality_score', 0):.2f}/5",
         f"- Format valid rate: {aggregate.get('format_valid_rate', 0):.2f}",
         f"- End token rate: {aggregate.get('end_token_rate', 0):.2f}",
         f"- Keyword hit rate: {aggregate.get('avg_keyword_hit_rate', 0):.2f}",
@@ -328,14 +309,15 @@ def write_markdown(report: dict[str, Any], out_path: str | Path) -> Path:
             "",
             "## Samples",
             "",
-            "| # | seed | valid | end | keyword | repeat | nearest |",
-            "|---|---:|:---:|:---:|---:|---:|---:|",
+            "| # | seed | score | valid | end | keyword | repeat | nearest |",
+            "|---|---:|---:|:---:|:---:|---:|---:|---:|",
         ]
     )
     for index, record in enumerate(report["records"], start=1):
         parts.append(
             "| "
-            f"{index} | {record['seed']} | {record['format_valid']} | {record['has_end_token']} | "
+            f"{index} | {record['seed']} | {record['quality_score']:.1f} | "
+            f"{record['format_valid']} | {record['has_end_token']} | "
             f"{record['keyword_hit_rate']:.2f} | {record['ngram_repeat_ratio']:.2f} | "
             f"{record['nearest_reference']['similarity']:.2f} |"
         )

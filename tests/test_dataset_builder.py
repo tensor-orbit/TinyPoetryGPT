@@ -14,6 +14,8 @@ from scripts.build_char_dataset import (
     decode,
     encode,
     filter_samples,
+    format_dataset_summary,
+    format_dataset_summary_line,
     format_poem,
     read_raw_samples,
 )
@@ -65,3 +67,37 @@ def test_build_dataset_outputs(tmp_path: Path, project_root: Path) -> None:
     val = np.fromfile(out_dir / "val.bin", dtype=np.uint16)
     assert train.size > 0
     assert val.size > 0
+
+
+def test_format_dataset_summary() -> None:
+    """数据构建摘要会隐藏 top chars 等冗长字段。"""
+    report = {
+        "num_raw_samples": 10,
+        "num_kept_samples": 9,
+        "num_duplicates": 1,
+        "num_dropped_too_short": 0,
+        "num_dropped_too_long": 0,
+        "num_dropped_invalid": 0,
+        "train_tokens": 100,
+        "val_tokens": 20,
+        "vocab_size": 30,
+        "top_50_chars": [["风", 3]],
+    }
+    summary = format_dataset_summary(report, "data/processed")
+    assert "Dataset Summary" in summary
+    assert "top_50_chars" not in summary
+
+
+def test_format_dataset_summary_line() -> None:
+    """quiet 摘要会压缩成一行。"""
+    report = {
+        "num_raw_samples": 10,
+        "num_kept_samples": 9,
+        "train_tokens": 100,
+        "val_tokens": 20,
+        "vocab_size": 30,
+    }
+    summary = format_dataset_summary_line(report, "data/processed")
+    assert summary.startswith("[data]")
+    assert "\n" not in summary
+    assert "report=data/processed/dataset_report.json" in summary

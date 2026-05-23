@@ -27,7 +27,7 @@ def sample_config_dict() -> dict:
     return {
         "run_name": "test",
         "seed": 1337,
-        "data": {"processed_dir": "/tmp/poetry_processed", "block_size": 16},
+        "data": {"processed_dir": ".cache/test_processed", "block_size": 16},
         "model": {"n_layer": 1, "n_head": 1, "n_embd": 16, "dropout": 0.0},
         "train": {
             "token_block_batch_size": 2,
@@ -38,6 +38,7 @@ def sample_config_dict() -> dict:
             "beta1": 0.9,
             "beta2": 0.95,
             "grad_clip": 1.0,
+            "log_interval_optimizer_steps": 1,
             "eval_interval_optimizer_steps": 1,
             "eval_batches": 1,
             "checkpoint_interval_optimizer_steps": 1,

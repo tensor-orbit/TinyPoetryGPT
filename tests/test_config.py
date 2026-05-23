@@ -14,7 +14,15 @@ from model.config import (
     normalize_training_terms,
     validate_experiment_config,
 )
-from train_pretrain import build_training_schedule, estimate_epoch_from_tokens
+from train_pretrain import (
+    TrainingDataError,
+    build_training_schedule,
+    estimate_epoch_from_tokens,
+    format_sample_record,
+    format_train_record,
+    sample_preview,
+    validate_dataset_size,
+)
 
 
 def test_load_yaml_config(project_root: Path) -> None:
@@ -59,6 +67,7 @@ def test_training_schedule_uses_token_block_terms(sample_config_dict: dict) -> N
     schedule = build_training_schedule(sample_config_dict)
     assert schedule.token_block_size == 16
     assert schedule.token_block_batch_size == 2
+    assert schedule.log_interval_optimizer_steps == 1
     assert schedule.tokens_per_optimizer_step == 32
     assert estimate_epoch_from_tokens(10, schedule.tokens_per_optimizer_step, 64) == 5.0
 
@@ -82,3 +91,61 @@ def test_legacy_training_terms_are_normalized() -> None:
     assert train["eval_interval_optimizer_steps"] == 5
     assert train["eval_batches"] == 3
     assert "batch_size" not in train
+
+
+def test_train_progress_format_is_compact() -> None:
+    """轻量训练日志保持短小，而不是整段 JSON。"""
+    record = {
+        "step": 10,
+        "end_step": 100,
+        "progress_pct": 10.0,
+        "estimated_epoch": 1.23,
+        "train_step_loss": 4.2,
+        "rolling_train_loss": 4.5,
+        "tokens_per_sec": 1234.0,
+        "eta": "1m00s",
+    }
+    text = format_train_record(record)
+    assert text.startswith("[train]")
+    assert "{" not in text
+
+
+def test_sample_preview_extracts_body() -> None:
+    """采样预览会优先展示正文，并去掉特殊标记。"""
+    text = "<|poem|>\n主题：自然\n正文：\n春风入夜，明月照山。\n<|end|>"
+    assert sample_preview(text) == "春风入夜，明月照山。"
+
+
+def test_sample_record_includes_quality_marker() -> None:
+    """训练采样日志会展示格式标记和预览。"""
+    text = "<|poem|>\n主题：自然\n正文：\n山月照春风，清溪入夜空。\n<|end|>"
+    record = format_sample_record(10, text)
+    assert "10 " in record
+    assert "✓" in record
+
+
+def test_sample_preview_stops_before_next_template() -> None:
+    """采样预览只展示第一段正文，不展示后续 prompt 模板。"""
+    text = (
+        "<|poem|>\n"
+        "主题：自然\n"
+        "正文：\n"
+        "朝见，人意与此人。\n"
+        "南歌舞无人，岂与君。\n"
+        "主题：自然\n"
+        "风格：古风\n"
+        "正文：\n"
+        "君不复归。\n"
+    )
+    assert sample_preview(text) == "朝见，人意与此人。 南歌舞无人，岂与君。"
+
+
+def test_validate_dataset_size_rejects_tiny_val() -> None:
+    """正式训练配置遇到过小验证集时会给出明确提示。"""
+    with pytest.raises(TrainingDataError, match="make data-qijue"):
+        validate_dataset_size(
+            train_tokens=625,
+            val_tokens=104,
+            token_block_size=192,
+            processed_dir="data/processed",
+        )

@@ -134,9 +134,9 @@ tests/test_generation_evaluation.py
 要求：
 
 ```bash
-python scripts/build_char_dataset.py --raw-dir data/examples --out-dir /tmp/poetry_processed
-python train_pretrain.py --config configs/smoke_test.yaml
-python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五言绝句 --mood 热血
+python src/scripts/build_char_dataset.py --raw-dir data/examples --out-dir tmp/poetry_processed
+python src/train_pretrain.py --config configs/smoke_test.yaml
+python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五言绝句 --mood 热血
 ```
 
 成功标准：
@@ -149,7 +149,7 @@ python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme GPU --style 五
 ### 3.2 Resume 测试
 
 ```bash
-python train_pretrain.py --config configs/smoke_test.yaml --resume outputs/runs/smoke/ckpt_final.pt
+python src/train_pretrain.py --config configs/smoke_test.yaml --resume outputs/runs/smoke/ckpt_final.pt
 ```
 
 成功标准：
@@ -176,6 +176,12 @@ MVP 可接受：
 - train loss 明显下降
 - val loss 不出现持续爆炸
 - final sample 至少能生成中文句子或诗歌结构
+- 终端训练输出包含进度条、轻量 `[train]` 趋势日志和低频 `[eval]` 验证日志
+
+训练日志分两层：
+
+- `train.log_interval_optimizer_steps`：控制轻量 train step 日志，只使用当前 mini-batch loss，适合每 50 或 100 step 打印。
+- `train.eval_interval_optimizer_steps`：控制完整 train/val loss 评估，计算更重，不适合过于频繁。
 
 MVP 不强求：
 
@@ -207,13 +213,13 @@ MVP 不强求：
 完整验收：
 
 ```bash
-python -m compileall app model scripts tests training sample.py train_pretrain.py
+python -m compileall src tests
 pytest
-python scripts/build_char_dataset.py --raw-dir data/examples --out-dir /tmp/poetry_processed
-python train_pretrain.py --config configs/smoke_test.yaml
-python sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme Transformer --style 七言绝句 --mood 星空感
-python scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
-python scripts/evaluate_generation.py --ckpt outputs/runs/smoke/ckpt_final.pt --raw-dir data/examples
+python src/scripts/build_char_dataset.py --raw-dir data/examples --out-dir tmp/poetry_processed
+python src/train_pretrain.py --config configs/smoke_test.yaml
+python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme Transformer --style 七言绝句 --mood 星空感
+python src/scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
+python src/scripts/evaluate_generation.py --ckpt outputs/runs/smoke/ckpt_final.pt --raw-dir data/examples
 ```
 
 ## 6. Git 忽略规则

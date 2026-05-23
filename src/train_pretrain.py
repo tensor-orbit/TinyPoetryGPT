@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import random
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,13 +14,20 @@ from typing import Any
 
 import numpy as np
 import torch
+from tqdm.auto import tqdm
 
 from model import GPT
 from model.config import GPTConfig, build_gpt_config, load_yaml_config
-from sample import build_prompt, decode_ids, encode_text
+from sample import build_prompt, decode_ids, encode_text, truncate_after_end
+from scripts.generation_quality import clean_preview_text, extract_first_body
+from scripts.make_demo_report import make_demo_report
 from training.checkpoint import load_checkpoint, save_checkpoint
 from training.dataset import get_batch, load_bin, load_meta
 from training.device import select_device
+
+
+class TrainingDataError(ValueError):
+    """训练数据与当前配置不匹配时抛出的用户可读错误。"""
 
 
 @dataclass(frozen=True)
@@ -41,6 +49,7 @@ class TrainingSchedule:
     token_block_batch_size: int
     gradient_accumulation_steps: int
     max_optimizer_steps: int
+    log_interval_optimizer_steps: int
     eval_interval_optimizer_steps: int
     eval_batches: int
     checkpoint_interval_optimizer_steps: int
@@ -101,10 +110,10 @@ def write_sample(
     device: str,
     step: int,
     sample_config: dict[str, Any],
-) -> None:
+) -> str:
     """训练过程中生成一份 markdown 样例。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    prompt = build_prompt(theme="Transformer", style="七言绝句", mood="星空感", keywords="注意力,查询,键值,向量")
+    prompt = build_sample_prompt(sample_config)
     ids = encode_text(prompt, vocab["stoi"])
     idx = torch.tensor([ids], dtype=torch.long, device=device)
     was_training = model.training
@@ -118,10 +127,29 @@ def write_sample(
         )
     if was_training:
         model.train()
-    text = decode_ids(out[0], vocab["itos"])
+    text = truncate_after_end(decode_ids(out[0], vocab["itos"]), prompt)
     path.write_text(
         f"# Step {step}\n\n## Prompt\n\n```text\n{prompt}\n```\n\n## Output\n\n{text}\n",
         encoding="utf-8",
+    )
+    return text
+
+
+def build_sample_prompt(sample_config: dict[str, Any]) -> str:
+    """根据采样配置构造训练中使用的 prompt。
+
+    普通混合古诗模型沿用 `主题/风格/情绪/关键词` 模板。体裁专用数据集可以
+    在 YAML 的 `sample.prompt` 中提供完整原始 prompt，避免训练时用到数据中
+    从未出现过的字段。
+    """
+    raw_prompt = sample_config.get("prompt")
+    if raw_prompt:
+        return str(raw_prompt)
+    return build_prompt(
+        theme=str(sample_config.get("theme", "自然")),
+        style=str(sample_config.get("style", "七言绝句")),
+        mood=str(sample_config.get("mood", "闲适")),
+        keywords=str(sample_config.get("keywords", "山,月,风")),
     )
 
 
@@ -133,6 +161,7 @@ def build_training_schedule(config: dict[str, Any]) -> TrainingSchedule:
         token_block_batch_size=int(train_cfg["token_block_batch_size"]),
         gradient_accumulation_steps=int(train_cfg["gradient_accumulation_steps"]),
         max_optimizer_steps=int(train_cfg["max_optimizer_steps"]),
+        log_interval_optimizer_steps=int(train_cfg["log_interval_optimizer_steps"]),
         eval_interval_optimizer_steps=int(train_cfg["eval_interval_optimizer_steps"]),
         eval_batches=int(train_cfg["eval_batches"]),
         checkpoint_interval_optimizer_steps=int(
@@ -157,7 +186,118 @@ def estimate_epoch_from_tokens(
     return round((optimizer_step * tokens_per_optimizer_step) / max(1, train_tokens), 6)
 
 
-def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | None = None) -> Path:
+def format_seconds(seconds: float) -> str:
+    """把秒数格式化成适合终端阅读的短文本。"""
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes, sec = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{int(minutes)}m{int(sec):02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{int(hours)}h{int(minutes):02d}m"
+
+
+def print_training_plan(
+    config_path: str | Path,
+    config: dict[str, Any],
+    model_config: GPTConfig,
+    schedule: TrainingSchedule,
+    device: str,
+    run_dir: Path,
+    train_tokens: int,
+    val_tokens: int,
+    parameter_count: int | str,
+    start_optimizer_step: int,
+    end_optimizer_step: int,
+    resume: str | Path | None,
+) -> None:
+    """训练开始前打印一次紧凑的超参摘要。"""
+    total_steps = end_optimizer_step - start_optimizer_step
+    estimated_epochs = (
+        schedule.tokens_per_optimizer_step * total_steps / max(1, train_tokens)
+    )
+    train_cfg = config["train"]
+    param_str = f"{parameter_count:,}" if isinstance(parameter_count, int) else str(parameter_count)
+    print(
+        "\n"
+        "Training Plan\n"
+        "─────────────\n"
+        f"  Data:     vocab={model_config.vocab_size:,}  train={train_tokens:,}  val={val_tokens:,}  block={model_config.block_size}\n"
+        f"  Model:    params={param_str}  layers={model_config.n_layer}  heads={model_config.n_head}  embd={model_config.n_embd}\n"
+        f"  Train:    {total_steps:,} steps  epoch≈{estimated_epochs:.2f}  {schedule.tokens_per_optimizer_step:,} tok/step  lr={float(train_cfg['learning_rate']):g}\n"
+        f"  Check-ins: eval/{schedule.eval_interval_optimizer_steps}  ckpt/{schedule.checkpoint_interval_optimizer_steps}  sample/{schedule.sample_interval_optimizer_steps}  log/{schedule.log_interval_optimizer_steps}\n"
+        f"  Device:   {device}  →  {run_dir}\n"
+    )
+
+
+def format_eval_record(record: dict[str, Any]) -> str:
+    """把单条评估记录压缩成一行终端日志。"""
+    return (
+        f"[eval]   step={record['step']:<5}  "
+        f"train={record['train_loss']:.4f}  "
+        f"val={record['val_loss']:.4f}  "
+        f"best={record['best_val_loss']:.4f}  "
+        f"tok/s={record['tokens_per_sec']:.0f}"
+    )
+
+
+def format_train_record(record: dict[str, Any]) -> str:
+    """把轻量训练进度压缩成一行。"""
+    return (
+        f"[train]  {record['step']:>5}/{record['end_step']:<5}  "
+        f"loss={record['train_step_loss']:.3f}  "
+        f"avg={record['rolling_train_loss']:.3f}  "
+        f"tok/s={record['tokens_per_sec'] / 1000:.1f}k  "
+        f"ETA {record['eta']}"
+    )
+
+
+def sample_preview(text: str, max_chars: int = 72) -> str:
+    """从采样文本中提取一段适合终端展示的短预览。"""
+    return clean_preview_text(extract_first_body(text), max_chars=max_chars)
+
+
+def format_sample_record(step: int, text: str) -> str:
+    """把训练中生成样例压成一行预览。"""
+    preview = sample_preview(text)
+    chinese_chars = len(preview)
+    has_end = "<|end|>" in text
+    marker = "✓" if chinese_chars >= 8 and has_end else "…"
+    return f"[sample] step={step:<5}  {marker} {preview}"
+
+
+def validate_dataset_size(
+    train_tokens: int,
+    val_tokens: int,
+    token_block_size: int,
+    processed_dir: str | Path,
+) -> None:
+    """训练前检查数据长度是否足够切出 token block。"""
+    min_tokens = token_block_size + 2
+    if train_tokens >= min_tokens and val_tokens >= min_tokens:
+        return
+    hint = (
+        "当前 data/processed 看起来像 smoke/example 小数据集。"
+        "正式训练请先运行 `make download-open-chinese` 和 `make data-qijue`，"
+        "然后再运行 `make train`。"
+    )
+    raise TrainingDataError(
+        "\n"
+        "Processed dataset is too small for this training config.\n"
+        f"processed_dir: {processed_dir}\n"
+        f"block_size:    {token_block_size}\n"
+        f"required:      train and val must each have at least {min_tokens} tokens\n"
+        f"actual:        train={train_tokens}, val={val_tokens}\n"
+        f"hint:          {hint}\n"
+    )
+
+
+def train(
+    config_path: str | Path,
+    dry_run: bool = False,
+    resume: str | Path | None = None,
+    json_logs: bool = False,
+) -> Path:
     """根据配置文件训练模型，并返回本次 run 的输出目录。"""
     config = load_yaml_config(config_path)
     set_seed(int(config["seed"]))
@@ -167,6 +307,13 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
     dtype_name = meta.get("dtype", "uint16")
     train_data = load_bin(processed_dir / "train.bin", dtype_name)
     val_data = load_bin(processed_dir / "val.bin", dtype_name)
+    schedule = build_training_schedule(config)
+    validate_dataset_size(
+        train_tokens=int(len(train_data)),
+        val_tokens=int(len(val_data)),
+        token_block_size=schedule.token_block_size,
+        processed_dir=processed_dir,
+    )
 
     model_config = build_gpt_config(config, vocab_size=int(meta["vocab_size"]))
     if resume:
@@ -194,11 +341,29 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
         end_optimizer_step = build_training_schedule(config).max_optimizer_steps
         best_val_loss = math.inf
 
+    parameter_count = model.estimate_num_params() if isinstance(model, GPT) else "compiled"
+
     if config["runtime"].get("compile") and hasattr(torch, "compile"):
         model = torch.compile(model)  # type: ignore[assignment]
 
     run_dir = Path("outputs") / "runs" / str(config["run_name"])
     run_dir.mkdir(parents=True, exist_ok=True)
+    run_config = {
+        "config_path": str(config_path),
+        "run_name": str(config["run_name"]),
+        "device": device,
+        "params": parameter_count,
+        "train_tokens": int(len(train_data)),
+        "val_tokens": int(len(val_data)),
+        "vocab_size": int(meta["vocab_size"]),
+        "model_config": model_config.to_dict(),
+        "train_config": config["train"],
+        "runtime": config["runtime"],
+        "token_block_size": schedule.token_block_size,
+        "token_block_batch_size": schedule.token_block_batch_size,
+        "gradient_accumulation_steps": schedule.gradient_accumulation_steps,
+        "tokens_per_optimizer_step": schedule.tokens_per_optimizer_step,
+    }
     if dry_run:
         print(
             json.dumps(
@@ -215,16 +380,49 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
             )
         )
         return run_dir
+    (run_dir / "run_config.json").write_text(
+        json.dumps(run_config, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
     train_cfg = config["train"]
-    schedule = build_training_schedule(config)
     metrics_path = run_dir / "metrics.jsonl"
     if not resume and metrics_path.exists():
         metrics_path.unlink()
     start_time = time.time()
     train_tokens = int(len(train_data))
+    print_training_plan(
+        config_path=config_path,
+        config=config,
+        model_config=model_config,
+        schedule=schedule,
+        device=device,
+        run_dir=run_dir,
+        train_tokens=train_tokens,
+        val_tokens=int(len(val_data)),
+        parameter_count=parameter_count,
+        start_optimizer_step=start_optimizer_step,
+        end_optimizer_step=end_optimizer_step,
+        resume=resume,
+    )
 
-    for optimizer_step in range(start_optimizer_step, end_optimizer_step):
+    sample_prompt = build_sample_prompt(config["sample"])
+    short_prompt = " / ".join(
+        line.strip() for line in sample_prompt.splitlines() if line.strip() and line.strip() != "<|poem|>"
+    )
+    print(f"Sample prompt: {short_prompt}\n")
+
+    progress = tqdm(
+        range(start_optimizer_step, end_optimizer_step),
+        total=end_optimizer_step - start_optimizer_step,
+        desc=f"training {config['run_name']}",
+        unit="step",
+        dynamic_ncols=True,
+        mininterval=0.5,
+        disable=not sys.stderr.isatty(),
+    )
+    train_loss_history: list[float] = []
+    for optimizer_step in progress:
         should_log_first_step = optimizer_step == start_optimizer_step
         if should_log_first_step or optimizer_step % schedule.eval_interval_optimizer_steps == 0:
             losses = estimate_loss(
@@ -251,13 +449,17 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
                 "tokens_per_optimizer_step": schedule.tokens_per_optimizer_step,
                 "train_loss": losses["train_loss"],
                 "val_loss": losses["val_loss"],
+                "best_val_loss": best_val_loss,
                 "lr": float(train_cfg["learning_rate"]),
                 "time_sec": round(now - start_time, 4),
                 "tokens_per_sec": round(tokens_since_start / max(1e-6, now - start_time), 2),
             }
             with metrics_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
-            print(json.dumps(record, ensure_ascii=False))
+            if json_logs:
+                tqdm.write(json.dumps(record, ensure_ascii=False))
+            else:
+                tqdm.write(format_eval_record(record))
 
         if (
             should_log_first_step
@@ -277,15 +479,19 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
             should_log_first_step
             or optimizer_step % schedule.sample_interval_optimizer_steps == 0
         ):
-            write_sample(
-                run_dir / "samples" / f"step_{optimizer_step:06d}.md",
+            sample_path = run_dir / "samples" / f"step_{optimizer_step:06d}.md"
+            sample_text = write_sample(
+                sample_path,
                 model,
                 meta,
                 device,
                 optimizer_step,
                 config["sample"],
             )
+            if not should_log_first_step:
+                tqdm.write(format_sample_record(optimizer_step, sample_text))
 
+        step_loss_total = 0.0
         for _micro_batch in range(schedule.gradient_accumulation_steps):
             xb, yb = get_batch(
                 train_data,
@@ -295,11 +501,52 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
             )
             _logits, loss = model(xb, yb)
             assert loss is not None
+            step_loss_total += float(loss.item())
             (loss / schedule.gradient_accumulation_steps).backward()
         if schedule.grad_clip > 0:
             torch.nn.utils.clip_grad_norm_(model.parameters(), schedule.grad_clip)
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
+        step_train_loss = step_loss_total / schedule.gradient_accumulation_steps
+        train_loss_history.append(step_train_loss)
+        completed_steps = optimizer_step - start_optimizer_step + 1
+        elapsed = time.time() - start_time
+        tokens_since_start = schedule.tokens_per_optimizer_step * completed_steps
+        tokens_per_sec = tokens_since_start / max(1e-6, elapsed)
+        remaining_steps = max(0, end_optimizer_step - optimizer_step - 1)
+        rolling_window = train_loss_history[-min(50, len(train_loss_history)) :]
+        should_log_train = (
+            optimizer_step == start_optimizer_step
+            or (optimizer_step + 1) % schedule.log_interval_optimizer_steps == 0
+            or optimizer_step == end_optimizer_step - 1
+        )
+        if should_log_train:
+            train_record = {
+                "step": optimizer_step + 1,
+                "end_step": end_optimizer_step,
+                "progress_pct": 100
+                * completed_steps
+                / max(1, end_optimizer_step - start_optimizer_step),
+                "estimated_epoch": estimate_epoch_from_tokens(
+                    optimizer_step + 1,
+                    schedule.tokens_per_optimizer_step,
+                    train_tokens,
+                ),
+                "train_step_loss": step_train_loss,
+                "rolling_train_loss": sum(rolling_window) / len(rolling_window),
+                "tokens_per_sec": tokens_per_sec,
+                "eta": format_seconds(remaining_steps * elapsed / max(1, completed_steps)),
+            }
+            if json_logs:
+                tqdm.write(json.dumps({"type": "train", **train_record}, ensure_ascii=False))
+            else:
+                tqdm.write(format_train_record(train_record))
+        postfix = {
+            "epoch": f"{estimate_epoch_from_tokens(optimizer_step + 1, schedule.tokens_per_optimizer_step, train_tokens):.2f}",
+            "loss": f"{step_train_loss:.3f}",
+            "best_val": f"{best_val_loss:.3f}" if math.isfinite(best_val_loss) else "-",
+        }
+        progress.set_postfix(postfix)
 
     final_step = end_optimizer_step - 1
     save_checkpoint(
@@ -312,14 +559,17 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
         best_val_loss,
         meta,
     )
-    write_sample(
-        run_dir / "samples" / f"step_{final_step:06d}.md",
+    final_sample_path = run_dir / "samples" / f"step_{final_step:06d}.md"
+    final_sample_text = write_sample(
+        final_sample_path,
         model,
         meta,
         device,
         final_step,
         config["sample"],
     )
+    tqdm.write(format_sample_record(final_step, final_sample_text))
+    report_path = make_demo_report(run_dir)
 
     # 训练摘要
     total_time = time.time() - start_time
@@ -327,6 +577,21 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
         final_step, schedule.tokens_per_optimizer_step, train_tokens
     )
     avg_tps = schedule.tokens_per_optimizer_step * (end_optimizer_step - start_optimizer_step) / max(1e-6, total_time)
+    final_summary = {
+        "start_step": start_optimizer_step,
+        "final_step": final_step,
+        "estimated_epoch": round(final_epoch, 6),
+        "best_val_loss": round(best_val_loss, 6),
+        "avg_tokens_per_sec": round(avg_tps, 2),
+        "total_time_sec": round(total_time, 4),
+        "metrics": str(metrics_path),
+        "samples": str(run_dir / "samples"),
+        "report": str(report_path),
+    }
+    (run_dir / "final_summary.json").write_text(
+        json.dumps(final_summary, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
     print(
         f"\n{'═' * 40}\n"
         f"  Training Summary\n"
@@ -335,8 +600,11 @@ def train(config_path: str | Path, dry_run: bool = False, resume: str | Path | N
         f"  Estimated epochs: {final_epoch:.2f}\n"
         f"  Best val loss:   {best_val_loss:.4f}\n"
         f"  Tokens/sec:      {avg_tps:.0f}\n"
-        f"  Total time:      {total_time:.1f}s\n"
+        f"  Total time:      {format_seconds(total_time)}\n"
         f"  Output:          {run_dir}/\n"
+        f"  Metrics:         {metrics_path}\n"
+        f"  Samples:         {run_dir / 'samples'}\n"
+        f"  Report:          {report_path}\n"
         f"{'═' * 40}"
     )
     return run_dir
@@ -348,14 +616,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", type=Path, default=None)
+    parser.add_argument("--json-logs", action="store_true", help="Print full JSON metrics to stdout")
     return parser.parse_args()
 
 
 def main() -> None:
     """命令行入口。"""
     args = parse_args()
-    run_dir = train(args.config, dry_run=args.dry_run, resume=args.resume)
-    print(f"run_dir: {run_dir}")
+    try:
+        train(args.config, dry_run=args.dry_run, resume=args.resume, json_logs=args.json_logs)
+    except TrainingDataError as exc:
+        print(f"Training data error:{exc}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

@@ -47,6 +47,7 @@ def test_score_generation_tracks_keywords_and_reference() -> None:
     )
     assert score["format_valid"] is True
     assert score["has_end_token"] is True
+    assert score["quality_score"] > 3.0
     assert score["keyword_hit_rate"] == 1.0
     assert score["nearest_reference"]["similarity"] > 0.8
 
@@ -57,12 +58,14 @@ def test_aggregate_scores_sets_flags() -> None:
         {
             "format_valid": True,
             "has_end_token": False,
+            "quality_score": 2.5,
             "keyword_hit_rate": 0.0,
             "ngram_repeat_ratio": 0.5,
             "nearest_reference": {"similarity": 0.9},
         }
     ]
     aggregate = aggregate_scores(records)
+    assert aggregate["avg_quality_score"] == 2.5
     assert aggregate["flags"]["high_repetition"] is True
     assert aggregate["flags"]["possible_memorization"] is True
     assert aggregate["flags"]["weak_prompt_control"] is True
@@ -79,6 +82,7 @@ def test_write_markdown(tmp_path: Path) -> None:
             "format_valid_rate": 1.0,
             "end_token_rate": 1.0,
             "avg_keyword_hit_rate": 0.5,
+            "avg_quality_score": 3.5,
             "avg_ngram_repeat_ratio": 0.0,
             "max_nearest_reference_similarity": 0.1,
             "flags": {},
@@ -88,6 +92,7 @@ def test_write_markdown(tmp_path: Path) -> None:
                 "seed": 1337,
                 "format_valid": True,
                 "has_end_token": True,
+                "quality_score": 3.5,
                 "keyword_hit_rate": 0.5,
                 "ngram_repeat_ratio": 0.0,
                 "nearest_reference": {"similarity": 0.1},

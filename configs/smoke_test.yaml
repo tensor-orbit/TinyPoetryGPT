@@ -23,6 +23,7 @@ train:
   beta1: 0.9
   beta2: 0.95
   grad_clip: 1.0
+  log_interval_optimizer_steps: 5
   eval_interval_optimizer_steps: 5
   eval_batches: 5
   checkpoint_interval_optimizer_steps: 10
