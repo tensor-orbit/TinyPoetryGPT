@@ -21,6 +21,7 @@ from train_pretrain import (
     format_sample_record,
     format_train_record,
     sample_preview,
+    should_use_tqdm,
     validate_dataset_size,
 )
 
@@ -134,6 +135,14 @@ def test_train_progress_format_is_compact() -> None:
     text = format_train_record(record)
     assert text.startswith("[train]")
     assert "{" not in text
+
+
+def test_colab_progress_uses_plain_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Colab 环境默认禁用 tqdm 动态进度条，避免控制字符刷屏。"""
+    monkeypatch.setenv("COLAB_GPU", "1")
+    assert should_use_tqdm("auto") is False
+    assert should_use_tqdm("plain") is False
+    assert should_use_tqdm("tqdm") is True
 
 
 def test_sample_preview_extracts_body() -> None:

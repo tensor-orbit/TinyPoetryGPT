@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -266,6 +267,18 @@ def format_sample_record(step: int, text: str) -> str:
     return f"[sample] step={step:<5}  {marker} {preview}"
 
 
+def should_use_tqdm(progress_mode: str) -> bool:
+    """判断当前环境是否适合使用 tqdm 动态进度条。"""
+    if progress_mode == "tqdm":
+        return True
+    if progress_mode in {"plain", "none"}:
+        return False
+    # Colab 对动态进度条的控制字符支持不稳定，普通文本日志更可靠。
+    if os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("COLAB_GPU"):
+        return False
+    return sys.stderr.isatty()
+
+
 def validate_dataset_size(
     train_tokens: int,
     val_tokens: int,
@@ -297,6 +310,7 @@ def train(
     dry_run: bool = False,
     resume: str | Path | None = None,
     json_logs: bool = False,
+    progress_mode: str = "auto",
 ) -> Path:
     """根据配置文件训练模型，并返回本次 run 的输出目录。"""
     config = load_yaml_config(config_path)
@@ -413,6 +427,16 @@ def train(
     )
     print(f"Sample prompt: {short_prompt}\n")
 
+    use_tqdm = should_use_tqdm(progress_mode)
+
+    def log(message: str) -> None:
+        if progress_mode == "none":
+            return
+        if use_tqdm:
+            tqdm.write(message)
+        else:
+            print(message, flush=True)
+
     progress = tqdm(
         range(start_optimizer_step, end_optimizer_step),
         total=end_optimizer_step - start_optimizer_step,
@@ -420,12 +444,16 @@ def train(
         unit="step",
         dynamic_ncols=True,
         mininterval=0.5,
-        disable=not sys.stderr.isatty(),
+        disable=not use_tqdm,
     )
     train_loss_history: list[float] = []
     for optimizer_step in progress:
         should_log_first_step = optimizer_step == start_optimizer_step
         if should_log_first_step or optimizer_step % schedule.eval_interval_optimizer_steps == 0:
+            log(
+                f"[eval]   step={optimizer_step:<5}  estimating loss "
+                f"({schedule.eval_batches} batches × train/val)..."
+            )
             losses = estimate_loss(
                 model,
                 train_data,
@@ -465,9 +493,9 @@ def train(
             with metrics_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
             if json_logs:
-                tqdm.write(json.dumps(record, ensure_ascii=False))
+                log(json.dumps(record, ensure_ascii=False))
             else:
-                tqdm.write(format_eval_record(record))
+                log(format_eval_record(record))
 
         if (
             should_log_first_step
@@ -497,7 +525,7 @@ def train(
                 config["sample"],
             )
             if not should_log_first_step:
-                tqdm.write(format_sample_record(optimizer_step, sample_text))
+                log(format_sample_record(optimizer_step, sample_text))
 
         step_loss_total = 0.0
         for _micro_batch in range(schedule.gradient_accumulation_steps):
@@ -546,15 +574,16 @@ def train(
                 "eta": format_seconds(remaining_steps * elapsed / max(1, completed_steps)),
             }
             if json_logs:
-                tqdm.write(json.dumps({"type": "train", **train_record}, ensure_ascii=False))
+                log(json.dumps({"type": "train", **train_record}, ensure_ascii=False))
             else:
-                tqdm.write(format_train_record(train_record))
+                log(format_train_record(train_record))
         postfix = {
             "epoch": f"{estimate_epoch_from_tokens(optimizer_step + 1, schedule.tokens_per_optimizer_step, train_tokens):.2f}",
             "loss": f"{step_train_loss:.3f}",
             "best_val": f"{best_val_loss:.3f}" if math.isfinite(best_val_loss) else "-",
         }
-        progress.set_postfix(postfix)
+        if use_tqdm:
+            progress.set_postfix(postfix)
 
     final_step = end_optimizer_step - 1
     save_checkpoint(
@@ -576,7 +605,7 @@ def train(
         final_step,
         config["sample"],
     )
-    tqdm.write(format_sample_record(final_step, final_sample_text))
+    log(format_sample_record(final_step, final_sample_text))
     report_path = make_demo_report(run_dir)
 
     # 训练摘要
@@ -614,7 +643,7 @@ def train(
         )
     except Exception as exc:
         comprehensive_report_path = None
-        tqdm.write(f"[warn] comprehensive report failed: {exc}")
+        log(f"[warn] comprehensive report failed: {exc}")
 
     print(
         f"\n{'═' * 40}\n"
@@ -642,6 +671,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", type=Path, default=None)
     parser.add_argument("--json-logs", action="store_true", help="Print full JSON metrics to stdout")
+    parser.add_argument(
+        "--progress",
+        choices=["auto", "tqdm", "plain", "none"],
+        default="auto",
+        help="Progress output mode. Use plain for Colab notebooks.",
+    )
     return parser.parse_args()
 
 
@@ -649,7 +684,13 @@ def main() -> None:
     """命令行入口。"""
     args = parse_args()
     try:
-        train(args.config, dry_run=args.dry_run, resume=args.resume, json_logs=args.json_logs)
+        train(
+            args.config,
+            dry_run=args.dry_run,
+            resume=args.resume,
+            json_logs=args.json_logs,
+            progress_mode=args.progress,
+        )
     except TrainingDataError as exc:
         print(f"Training data error:{exc}", file=sys.stderr)
         raise SystemExit(2) from None
