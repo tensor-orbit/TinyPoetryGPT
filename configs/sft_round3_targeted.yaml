@@ -1,0 +1,50 @@
+# Colab Large 模型 SFT 第三轮 — 针对性经典样本。
+# 从第二轮 SFT 最佳 checkpoint 出发，用包含经典名篇锚点的数据集。
+run_name: qijue_sft_targeted
+seed: 1337
+init_from: outputs/runs/qijue_sft_augmented_r2/ckpt_best.pt
+
+data:
+  processed_dir: data/processed/sft_targeted
+  block_size: 128
+
+model:
+  n_layer: 8
+  n_head: 8
+  n_embd: 512
+  dropout: 0.1
+
+train:
+  token_block_batch_size: 16
+  gradient_accumulation_steps: 2
+  max_optimizer_steps: 1000
+  learning_rate: 0.000005
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval_optimizer_steps: 100
+  eval_interval_optimizer_steps: 200
+  eval_batches: 40
+  checkpoint_interval_optimizer_steps: 200
+  sample_interval_optimizer_steps: 200
+  early_sample_steps: [0, 1, 5, 10, 25]
+  early_sample_interval_until_step: 300
+  early_sample_interval_optimizer_steps: 100
+
+sample:
+  temperature: 0.75
+  top_k: 50
+  max_new_tokens: 160
+  prompt: |
+    <|poem|>
+    体裁：七言绝句
+    朝代：唐
+    作者：
+    题目：赤壁
+    正文：
+
+runtime:
+  device: mps
+  dtype: float32
+  compile: false

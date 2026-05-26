@@ -1,0 +1,50 @@
+# Colab Large 模型 SFT 增强配置。
+# 目标：在 Colab 训练的 8L×512E 模型上，用弱主题过采样数据集做 SFT。
+run_name: qijue_sft_augmented
+seed: 1337
+init_from: outputs/runs/qijue_colab_large/ckpt_best.pt
+
+data:
+  processed_dir: data/processed/sft_augmented
+  block_size: 128
+
+model:
+  n_layer: 8
+  n_head: 8
+  n_embd: 512
+  dropout: 0.1
+
+train:
+  token_block_batch_size: 16
+  gradient_accumulation_steps: 2
+  max_optimizer_steps: 2000
+  learning_rate: 0.00002
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval_optimizer_steps: 100
+  eval_interval_optimizer_steps: 200
+  eval_batches: 40
+  checkpoint_interval_optimizer_steps: 400
+  sample_interval_optimizer_steps: 200
+  early_sample_steps: [0, 1, 5, 10, 25, 50, 100]
+  early_sample_interval_until_step: 800
+  early_sample_interval_optimizer_steps: 100
+
+sample:
+  temperature: 0.75
+  top_k: 50
+  max_new_tokens: 160
+  prompt: |
+    <|poem|>
+    体裁：七言绝句
+    朝代：唐
+    作者：
+    题目：送友人
+    正文：
+
+runtime:
+  device: mps
+  dtype: float32
+  compile: false

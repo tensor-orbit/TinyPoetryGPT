@@ -1,0 +1,50 @@
+# Colab Large 模型 SFT 第6轮 — 科技诗收网。
+# 从第5轮 step199 出发（已是科技词状态），55% 科技诗，LR 2e-5，100步。
+run_name: qijue_sft_tech_r6
+seed: 1337
+init_from: outputs/runs/qijue_sft_tech_final/ckpt_final.pt
+
+data:
+  processed_dir: data/processed/sft_tech_r6
+  block_size: 128
+
+model:
+  n_layer: 8
+  n_head: 8
+  n_embd: 512
+  dropout: 0.1
+
+train:
+  token_block_batch_size: 16
+  gradient_accumulation_steps: 2
+  max_optimizer_steps: 100
+  learning_rate: 0.00002
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval_optimizer_steps: 20
+  eval_interval_optimizer_steps: 50
+  eval_batches: 40
+  checkpoint_interval_optimizer_steps: 25
+  sample_interval_optimizer_steps: 20
+  early_sample_steps: [0, 1, 5, 10, 20]
+  early_sample_interval_until_step: 50
+  early_sample_interval_optimizer_steps: 20
+
+sample:
+  temperature: 0.75
+  top_k: 50
+  max_new_tokens: 160
+  prompt: |
+    <|poem|>
+    体裁：七言绝句
+    朝代：今
+    作者：科技诗人
+    题目：GPU
+    正文：
+
+runtime:
+  device: mps
+  dtype: float32
+  compile: false
