@@ -94,6 +94,39 @@
 <|end|>
 ```
 
+## 3.1 SFT 训练格式
+
+SFT 数据不再把整段文本都作为 loss 目标，而是拆成 prompt 和 response：
+
+```json
+{
+  "prompt": "<|poem|>\n主题：GPU\n正文：\n",
+  "response": "万核燃深夜，\n矩阵起长风。\n<|end|>"
+}
+```
+
+或者继续使用技术诗 JSONL 的 `theme/style/mood/keywords/body` 字段，由
+`build_sft_dataset.py` 自动转换为 prompt/response。
+
+构建后的 SFT 数据保存为：
+
+```text
+train.npz
+val.npz
+meta.json
+sft_report.json
+```
+
+其中：
+
+- `input_ids` 是固定长度模型输入。
+- `target_ids` 是监督目标。
+- prompt 和 padding 位置的 `target_ids` 为 `-1`，训练时不参与 loss。
+- response 部分保留真实 token id，只训练模型“如何回答/生成正文”。
+
+这对应 instruction tuning 中常见的 assistant-only loss。它避免模型把用户问题或
+prompt 模板也当作需要复述的答案。
+
 ## 4. 数据清洗规则
 
 ### 4.1 基础清洗
@@ -201,6 +234,10 @@ MVP 使用 char-level tokenizer。
 ```
 
 注意：在当前 char-level 实现中，`<|poem|>` 和 `<|end|>` 按普通字符序列处理。
+
+SFT 继续复用预训练阶段的词表，因此不能引入大量词表外字符。比如只用古诗数据预训练
+出的词表，很可能不包含 `Transformer`、`GPU`、`token` 等英文技术词。遇到这种情况，
+应先重建包含目标字符的预训练数据，或在后续版本切换到 BPE tokenizer。
 
 ## 8. 数据质量报告
 

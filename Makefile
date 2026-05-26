@@ -1,4 +1,4 @@
-.PHONY: init download-open-chinese inspect-open-chinese data data-examples data-qijue train train-mps-medium train-mps-large train-colab-large train-smoke sample sample-qijue test lint compile plot compare compare-runs evaluate report report-full clean
+.PHONY: init download-open-chinese inspect-open-chinese data data-examples data-qijue data-sft-smoke data-sft-qijue train train-mps-medium train-mps-large train-colab-large train-smoke train-sft-smoke train-sft sample sample-qijue test lint compile plot compare compare-runs evaluate report report-full clean
 
 VENV ?= .venv
 PYTHON ?= $(VENV)/bin/python
@@ -21,6 +21,10 @@ OPEN_CHINESE_REF ?= main
 OPEN_CHINESE_WORKERS ?= 8
 OPEN_CHINESE_DOWNLOAD_FLAGS ?= --skip-errors
 QIJUE_PROCESSED_DIR ?= data/processed/char_qijue
+SFT_SMOKE_PROCESSED_DIR ?= data/processed/sft_smoke
+SFT_QIJUE_PROCESSED_DIR ?= data/processed/sft_qijue
+SFT_INIT_FROM ?=
+SFT_INIT_ARG = $(if $(SFT_INIT_FROM),--init-from $(SFT_INIT_FROM),)
 
 init:
 	python -m venv $(VENV)
@@ -41,6 +45,12 @@ data-examples:
 data-qijue:
 	$(PYTHON) src/scripts/build_poetry_collection_dataset.py --raw-dir $(OPEN_CHINESE_RAW_DIR) --out-dir $(QIJUE_PROCESSED_DIR) --style 七言绝句 --dynasty 唐,宋
 
+data-sft-smoke: data-examples
+	$(PYTHON) src/scripts/build_sft_dataset.py --jsonl data/sft_examples/tech_sft_smoke.jsonl --vocab-meta $(PROCESSED_DIR)/meta.json --block-size 64 --out-dir $(SFT_SMOKE_PROCESSED_DIR)
+
+data-sft-qijue: data-qijue
+	$(PYTHON) src/scripts/build_sft_dataset.py --raw-dir $(OPEN_CHINESE_RAW_DIR) --vocab-meta $(QIJUE_PROCESSED_DIR)/meta.json --block-size 128 --out-dir $(SFT_QIJUE_PROCESSED_DIR) --style 七言绝句 --dynasty 唐,宋
+
 train: train-mps-medium
 
 train-mps-medium: data-qijue
@@ -54,6 +64,12 @@ train-colab-large: data-qijue
 
 train-smoke: data
 	$(PYTHON) src/train_pretrain.py --config configs/smoke_test.yaml
+
+train-sft-smoke: train-smoke data-sft-smoke
+	$(PYTHON) src/train_sft.py --config configs/sft_smoke.yaml
+
+train-sft: data-sft-qijue
+	$(PYTHON) src/train_sft.py --config configs/sft_qijue_medium.yaml $(SFT_INIT_ARG)
 
 sample:
 	$(PYTHON) src/sample_regulated.py --ckpt $(CKPT) --style 七言绝句 --dynasty 唐 --topic 春雨 --first-line 春风一夜到江城，

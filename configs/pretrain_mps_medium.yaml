@@ -28,6 +28,9 @@ train:
   eval_batches: 40
   checkpoint_interval_optimizer_steps: 500
   sample_interval_optimizer_steps: 250
+  early_sample_steps: [0, 1, 5, 10, 25, 50, 100]
+  early_sample_interval_until_step: 1000
+  early_sample_interval_optimizer_steps: 100
 
 sample:
   temperature: 0.8

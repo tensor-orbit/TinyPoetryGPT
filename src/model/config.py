@@ -70,6 +70,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "eval_batches": 10,
         "checkpoint_interval_optimizer_steps": 100,
         "sample_interval_optimizer_steps": 50,
+        "early_sample_steps": [0, 1, 5, 10, 25, 50, 100],
+        "early_sample_interval_until_step": 1000,
+        "early_sample_interval_optimizer_steps": 100,
     },
     "sample": {
         "temperature": 0.8,
@@ -179,6 +182,18 @@ def validate_experiment_config(config: dict[str, Any]) -> None:
     for name, value in positive_ints:
         if not isinstance(value, int) or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
+    early_sample_steps = train.get("early_sample_steps", [])
+    if not isinstance(early_sample_steps, list) or not all(
+        isinstance(step, int) and step >= 0 for step in early_sample_steps
+    ):
+        raise ValueError("train.early_sample_steps must be a list of non-negative integers")
+    for name in [
+        "train.early_sample_interval_until_step",
+        "train.early_sample_interval_optimizer_steps",
+    ]:
+        value = train.get(name.split(".", 1)[1], 0)
+        if not isinstance(value, int) or value < 0:
+            raise ValueError(f"{name} must be a non-negative integer")
     if model["n_embd"] % model["n_head"] != 0:
         raise ValueError("model.n_embd must be divisible by model.n_head")
     if train.get("learning_rate", 0) <= 0:

@@ -22,8 +22,10 @@ from train_pretrain import (
     format_train_record,
     sample_preview,
     should_use_tqdm,
+    should_write_sample,
     validate_dataset_size,
 )
+from train_sft import estimate_sft_epoch, format_sft_train_record
 
 
 def test_load_yaml_config(project_root: Path) -> None:
@@ -56,6 +58,8 @@ def test_training_configs_are_converged(project_root: Path) -> None:
         "pretrain_colab_large.yaml",
         "pretrain_mps_large.yaml",
         "pretrain_mps_medium.yaml",
+        "sft_qijue_medium.yaml",
+        "sft_smoke.yaml",
         "smoke_test.yaml",
     ]
 
@@ -135,6 +139,38 @@ def test_train_progress_format_is_compact() -> None:
     text = format_train_record(record)
     assert text.startswith("[train]")
     assert "{" not in text
+    assert " 10.0% " in text
+
+
+def test_sft_progress_uses_example_epoch_terms() -> None:
+    """SFT 进度按样本数估算 epoch，而不是按 token-block 预训练口径。"""
+    assert estimate_sft_epoch(100, examples_per_step=32, train_examples=3200) == 1.0
+    text = format_sft_train_record(
+        {
+            "step": 100,
+            "end_step": 800,
+            "progress_pct": 12.5,
+            "estimated_epoch": 1.0,
+            "train_step_loss": 2.1,
+            "rolling_train_loss": 2.2,
+            "examples_per_sec": 512.0,
+            "eta": "1m00s",
+        }
+    )
+    assert "epoch≈1.00" in text
+    assert "ex/s=512" in text
+
+
+def test_early_sample_schedule_is_dense_then_sparse(project_root: Path) -> None:
+    """早期高频采样，后期回到常规采样间隔。"""
+    config = load_yaml_config(project_root / "configs" / "pretrain_colab_large.yaml")
+    schedule = build_training_schedule(config)
+
+    assert should_write_sample(1, schedule)
+    assert should_write_sample(50, schedule)
+    assert should_write_sample(1000, schedule)
+    assert should_write_sample(1250, schedule)
+    assert not should_write_sample(1251, schedule)
 
 
 def test_colab_progress_uses_plain_logs(monkeypatch: pytest.MonkeyPatch) -> None:

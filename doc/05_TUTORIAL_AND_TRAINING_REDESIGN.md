@@ -89,16 +89,36 @@ SFT 数据建议分两类：
 推荐 SFT 格式：
 
 ```text
-<|user|>
-请写一首七言绝句，主题是春夜，关键词包含月、花、风。
-<|assistant|>
+<|poem|>
+体裁：七言绝句
+朝代：唐
+作者：
+题目：春夜
+正文：
 春风一夜入庭花，
 月照疏帘影半斜。
 ...
 <|end|>
 ```
 
-SFT 训练必须使用 assistant-only loss mask，避免模型把用户问题也当成要学习复述的正文。
+当前代码已经支持 response-only loss mask。构建 SFT 数据时，prompt 部分会作为输入条件，
+但对应 target 会被置为 `-1`，不参与 loss；只有正文和 `<|end|>` 参与训练。
+
+最小验证命令：
+
+```bash
+make train-sft-smoke
+```
+
+七绝 SFT 路线：
+
+```bash
+make data-sft-qijue
+make train-sft
+```
+
+注意：char-level SFT 复用预训练词表。科技主题如果包含预训练中没出现过的字符，
+需要先把这些字符纳入预训练数据，或后续切换到 BPE。
 
 ## 训练方法
 

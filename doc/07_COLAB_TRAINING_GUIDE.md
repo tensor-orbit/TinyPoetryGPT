@@ -6,6 +6,14 @@
 notebooks/TinyPoetryGPT_Colab_Training.ipynb
 ```
 
+仓库也可以保留一份带输出的完整实验记录：
+
+```text
+notebooks/TinyPoetryGPT_Colab_Training_runfinish.ipynb
+```
+
+这份文件不是新的运行模板，而是一次 Colab T4 完整训练后的记录，用来展示真实下载、构建数据集、断点恢复、训练日志、采样、评估和报告生成过程。复现时优先使用干净模板 `TinyPoetryGPT_Colab_Training.ipynb`。
+
 ## 1. 推荐运行方式
 
 Notebook 开头提供一个保存模式开关：
@@ -117,6 +125,8 @@ python -m pip install -q -r requirements.txt
 
 Colab 不创建 `.venv`。不要在 Notebook 中直接运行默认 `make train-colab-large`，因为 Makefile 默认使用本地 `.venv/bin/python`。
 
+Notebook 内部的 `run()` 会用流式方式转发子进程输出，避免 Colab 长时间只显示一条命令而看不到脚本进度。
+
 ### 第 3 步：应用存储配置
 
 训练脚本始终使用这些项目内路径：
@@ -185,6 +195,16 @@ python src/scripts/download_open_chinese_poetry.py \
 
 保存位置由第 3 步的存储模式决定。Drive 模式下会直接写入 Drive；临时模式下写入 Colab 本地盘。
 
+下载阶段应该看到类似输出：
+
+```text
+[ok  ]   1/370 volume_001.json items=...
+[skip]   2/370 volume_002.json
+[fail]   3/370 volume_003.json ...
+```
+
+如果文件已经存在，会显示 `[skip]`，这是正常现象。
+
 ### 第 6 步：构建数据集
 
 构建命令：
@@ -223,11 +243,19 @@ python -u src/train_pretrain.py \
 ```text
 [eval]   step=0      estimating loss (40 batches × train/val)...
 [eval]   step=0      train=...  val=...  best=...  tok/s=...
-[train]     50/6000  loss=...  avg=...  tok/s=...  ETA ...
+[train]     50/6000    0.8%  loss=...  avg=...  tok/s=...  ETA ...
 [sample] step=250    ...
 ```
 
 如果保存模式是 Drive，checkpoint 会自动写入 Drive。如果保存模式是临时盘，checkpoint 只会保存在本次 Colab Runtime。
+
+恢复训练时，`max_optimizer_steps` 表示总目标 step，而不是“从 checkpoint 之后再训练多少 step”。例如从 `ckpt_step_001001.pt` 恢复，目标仍然是 `6000`，日志会显示类似：
+
+```text
+[train]   1050/6000   17.5%  loss=...  avg=...  tok/s=...  ETA ...
+```
+
+为了更直观展示模型从随机字符到诗歌结构的变化，训练早期会更密集地保存 sample；1000 step 后回到常规采样间隔。
 
 ### 第 8 步：采样与评估
 

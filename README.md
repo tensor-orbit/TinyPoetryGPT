@@ -10,7 +10,10 @@ A tiny, readable, end-to-end Chinese poetry language model training demo. Built 
 graph LR
     A[Raw Data<br>.txt / .jsonl] -->|build_char_dataset.py| B[train.bin + val.bin<br>+ meta.json]
     B -->|train_pretrain.py| C[Checkpoints<br>+ metrics.jsonl]
+    C -->|build_sft_dataset.py| J[SFT input_ids + target_ids<br>prompt masked]
+    J -->|train_sft.py| K[SFT Checkpoints]
     C -->|sample.py| D[Generated Poetry]
+    K -->|sample_regulated.py| D
     C -->|sample_regulated.py| I[Regulated Verse]
     C -->|plot_loss.py| E[Loss Curves]
     C -->|compare_checkpoints.py| F[Checkpoint Comparison]
@@ -56,6 +59,10 @@ make train-mps-medium # MPS 中量级训练，约 5.2M 参数
 make train-mps-large  # MPS 大规格训练，约 8.7M 参数，约 2 小时
 make train-colab-large # Colab CUDA 大规格训练，约 29M 参数
 make train-smoke      # CPU smoke test
+make data-sft-smoke   # 构建最小 SFT smoke 数据
+make train-sft-smoke  # 跑通预训练 smoke + response-only SFT
+make data-sft-qijue   # 从 open-chinese 构建七绝 SFT 数据
+make train-sft        # 从七绝预训练 checkpoint 继续 SFT
 make sample           # 采样
 make sample-qijue     # 使用结构约束采样七言绝句
 make plot             # 绘制 loss 曲线
@@ -97,6 +104,41 @@ make lint             # ruff 检查
 这样可以清楚区分两件事：smoke test 只验证训练链路能跑通；七绝训练用来验证
 `open-chinese` 体裁专用数据格式和生成链路。科技主题诗不在当前 smoke 阶段验证，
 会放到后续 SFT 阶段。
+
+## SFT Fine-Tuning
+
+预训练只学习“下一个字符是什么”，不会天然理解“题目必须控制正文”。SFT 阶段会把
+prompt 和 response 拆开，只对 response 部分计算 loss：
+
+```text
+input:  <|poem|> ... 题目：春雨 正文：春风...
+target: -1 -1 -1 ...          春 风 ...
+```
+
+也就是说，prompt 只作为条件输入，不要求模型复述 prompt。
+
+最小链路：
+
+```bash
+make train-sft-smoke
+```
+
+正式七绝 SFT 数据构建：
+
+```bash
+make data-sft-qijue
+make train-sft
+```
+
+默认 SFT 配置：
+
+| 阶段 | 配置 | 输出目录 | 说明 |
+|---|---|---|---|
+| SFT smoke | `configs/sft_smoke.yaml` | `outputs/runs/sft_smoke/` | 验证 response-only loss 链路 |
+| 七绝 SFT | `configs/sft_qijue_medium.yaml` | `outputs/runs/qijue_sft_medium/` | 从 `qijue_mps_medium` checkpoint 继续微调 |
+
+注意：当前 char-level vocab 固定来自预训练数据。如果 SFT 数据包含大量预训练词表外字符，
+`build_sft_dataset.py` 会报错。科技主题微调要么先把相关字符纳入预训练词表，要么改用后续 BPE 路线。
 
 ## Train A Qijue Model
 

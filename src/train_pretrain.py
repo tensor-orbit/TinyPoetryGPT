@@ -55,6 +55,9 @@ class TrainingSchedule:
     eval_batches: int
     checkpoint_interval_optimizer_steps: int
     sample_interval_optimizer_steps: int
+    early_sample_steps: tuple[int, ...]
+    early_sample_interval_until_step: int
+    early_sample_interval_optimizer_steps: int
     grad_clip: float
 
     @property
@@ -169,6 +172,13 @@ def build_training_schedule(config: dict[str, Any]) -> TrainingSchedule:
             train_cfg["checkpoint_interval_optimizer_steps"]
         ),
         sample_interval_optimizer_steps=int(train_cfg["sample_interval_optimizer_steps"]),
+        early_sample_steps=tuple(int(step) for step in train_cfg.get("early_sample_steps", [])),
+        early_sample_interval_until_step=int(
+            train_cfg.get("early_sample_interval_until_step", 0)
+        ),
+        early_sample_interval_optimizer_steps=int(
+            train_cfg.get("early_sample_interval_optimizer_steps", 0)
+        ),
         grad_clip=float(train_cfg["grad_clip"]),
     )
 
@@ -214,8 +224,11 @@ def print_training_plan(
 ) -> None:
     """训练开始前打印一次紧凑的超参摘要。"""
     total_steps = end_optimizer_step - start_optimizer_step
-    estimated_epochs = (
+    remaining_epochs = (
         schedule.tokens_per_optimizer_step * total_steps / max(1, train_tokens)
+    )
+    target_epochs = (
+        schedule.tokens_per_optimizer_step * end_optimizer_step / max(1, train_tokens)
     )
     train_cfg = config["train"]
     param_str = f"{parameter_count:,}" if isinstance(parameter_count, int) else str(parameter_count)
@@ -225,7 +238,7 @@ def print_training_plan(
         "─────────────\n"
         f"  Data:     vocab={model_config.vocab_size:,}  train={train_tokens:,}  val={val_tokens:,}  block={model_config.block_size}\n"
         f"  Model:    params={param_str}  layers={model_config.n_layer}  heads={model_config.n_head}  embd={model_config.n_embd}\n"
-        f"  Train:    {total_steps:,} steps  epoch≈{estimated_epochs:.2f}  {schedule.tokens_per_optimizer_step:,} tok/step  lr={float(train_cfg['learning_rate']):g}\n"
+        f"  Train:    target={end_optimizer_step:,} steps  start={start_optimizer_step:,}  remaining={total_steps:,}  epoch≈{target_epochs:.2f} total / {remaining_epochs:.2f} left  {schedule.tokens_per_optimizer_step:,} tok/step  lr={float(train_cfg['learning_rate']):g}\n"
         f"  Check-ins: eval/{schedule.eval_interval_optimizer_steps}  ckpt/{schedule.checkpoint_interval_optimizer_steps}  sample/{schedule.sample_interval_optimizer_steps}  log/{schedule.log_interval_optimizer_steps}\n"
         f"  Device:   {device}  →  {run_dir}\n"
     )
@@ -246,6 +259,7 @@ def format_train_record(record: dict[str, Any]) -> str:
     """把轻量训练进度压缩成一行。"""
     return (
         f"[train]  {record['step']:>5}/{record['end_step']:<5}  "
+        f"{record['progress_pct']:>5.1f}%  "
         f"loss={record['train_step_loss']:.3f}  "
         f"avg={record['rolling_train_loss']:.3f}  "
         f"tok/s={record['tokens_per_sec'] / 1000:.1f}k  "
@@ -277,6 +291,24 @@ def should_use_tqdm(progress_mode: str) -> bool:
     if os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("COLAB_GPU"):
         return False
     return sys.stderr.isatty()
+
+
+def should_write_sample(optimizer_step: int, schedule: TrainingSchedule) -> bool:
+    """判断当前 step 是否需要写训练样例。
+
+    早期训练变化最快，适合高频采样展示“随机字符逐步变成诗”的过程；
+    后期模型变化较慢，按常规间隔采样，避免生成过多重复样例。
+    """
+    if optimizer_step in schedule.early_sample_steps:
+        return True
+    if (
+        schedule.early_sample_interval_until_step > 0
+        and schedule.early_sample_interval_optimizer_steps > 0
+        and optimizer_step <= schedule.early_sample_interval_until_step
+        and optimizer_step % schedule.early_sample_interval_optimizer_steps == 0
+    ):
+        return True
+    return optimizer_step % schedule.sample_interval_optimizer_steps == 0
 
 
 def validate_dataset_size(
@@ -342,7 +374,7 @@ def train(
         )
         optimizer.load_state_dict(ckpt["optimizer"])
         start_optimizer_step = int(ckpt["step"]) + 1
-        end_optimizer_step = start_optimizer_step + build_training_schedule(config).max_optimizer_steps
+        end_optimizer_step = schedule.max_optimizer_steps
         best_val_loss = float(ckpt.get("best_val_loss", math.inf))
     else:
         model = GPT(model_config).to(device)
@@ -352,7 +384,7 @@ def train(
             betas=(float(config["train"]["beta1"]), float(config["train"]["beta2"])),
         )
         start_optimizer_step = 0
-        end_optimizer_step = build_training_schedule(config).max_optimizer_steps
+        end_optimizer_step = schedule.max_optimizer_steps
         best_val_loss = math.inf
 
     parameter_count = model.estimate_num_params() if isinstance(model, GPT) else "compiled"
@@ -393,6 +425,13 @@ def train(
                 ensure_ascii=False,
                 indent=2,
             )
+        )
+        return run_dir
+    if start_optimizer_step >= end_optimizer_step:
+        print(
+            f"Checkpoint already reached target steps: "
+            f"resume_step={start_optimizer_step - 1}, target={end_optimizer_step - 1}. "
+            "Nothing to train."
         )
         return run_dir
     (run_dir / "run_config.json").write_text(
@@ -511,10 +550,7 @@ def train(
                 best_val_loss,
                 meta,
             )
-        if (
-            should_log_first_step
-            or optimizer_step % schedule.sample_interval_optimizer_steps == 0
-        ):
+        if should_write_sample(optimizer_step, schedule):
             sample_path = run_dir / "samples" / f"step_{optimizer_step:06d}.md"
             sample_text = write_sample(
                 sample_path,
@@ -524,8 +560,7 @@ def train(
                 optimizer_step,
                 config["sample"],
             )
-            if not should_log_first_step:
-                log(format_sample_record(optimizer_step, sample_text))
+            log(format_sample_record(optimizer_step, sample_text))
 
         step_loss_total = 0.0
         for _micro_batch in range(schedule.gradient_accumulation_steps):
@@ -560,9 +595,7 @@ def train(
             train_record = {
                 "step": optimizer_step + 1,
                 "end_step": end_optimizer_step,
-                "progress_pct": 100
-                * completed_steps
-                / max(1, end_optimizer_step - start_optimizer_step),
+                "progress_pct": 100 * (optimizer_step + 1) / max(1, end_optimizer_step),
                 "estimated_epoch": estimate_epoch_from_tokens(
                     optimizer_step + 1,
                     schedule.tokens_per_optimizer_step,
