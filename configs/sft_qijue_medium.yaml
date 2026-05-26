@@ -1,0 +1,50 @@
+# MPS 七言绝句 SFT 配置。
+# 目标：在已经预训练好的七绝 checkpoint 上，强化“题目/作者/朝代 → 正文”的响应关系。
+run_name: qijue_sft_medium
+seed: 1337
+init_from: outputs/runs/qijue_char/ckpt_final.pt
+
+data:
+  processed_dir: data/processed/sft_qijue
+  block_size: 128
+
+model:
+  n_layer: 4
+  n_head: 4
+  n_embd: 256
+  dropout: 0.15
+
+train:
+  token_block_batch_size: 32
+  gradient_accumulation_steps: 1
+  max_optimizer_steps: 800
+  learning_rate: 0.00005
+  weight_decay: 0.05
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval_optimizer_steps: 50
+  eval_interval_optimizer_steps: 100
+  eval_batches: 30
+  checkpoint_interval_optimizer_steps: 200
+  sample_interval_optimizer_steps: 100
+  early_sample_steps: [0, 1, 5, 10, 25, 50]
+  early_sample_interval_until_step: 300
+  early_sample_interval_optimizer_steps: 50
+
+sample:
+  temperature: 0.75
+  top_k: 50
+  max_new_tokens: 160
+  prompt: |
+    <|poem|>
+    体裁：七言绝句
+    朝代：唐
+    作者：
+    题目：春雨
+    正文：
+
+runtime:
+  device: mps
+  dtype: float32
+  compile: false

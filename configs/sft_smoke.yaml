@@ -1,0 +1,50 @@
+# CPU SFT smoke test 配置。
+# 用 data/examples 里的少量科技诗样例验证 response-only loss 微调链路。
+run_name: sft_smoke
+seed: 1337
+init_from: outputs/runs/smoke/ckpt_best.pt
+
+data:
+  processed_dir: data/processed/sft_smoke
+  block_size: 64
+
+model:
+  n_layer: 2
+  n_head: 2
+  n_embd: 64
+  dropout: 0.0
+
+train:
+  token_block_batch_size: 2
+  gradient_accumulation_steps: 1
+  max_optimizer_steps: 10
+  learning_rate: 0.0005
+  weight_decay: 0.01
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval_optimizer_steps: 5
+  eval_interval_optimizer_steps: 5
+  eval_batches: 3
+  checkpoint_interval_optimizer_steps: 10
+  sample_interval_optimizer_steps: 5
+  early_sample_steps: [0, 1, 5]
+  early_sample_interval_until_step: 0
+  early_sample_interval_optimizer_steps: 0
+
+sample:
+  temperature: 0.8
+  top_k: 20
+  max_new_tokens: 80
+  prompt: |
+    <|poem|>
+    主题：GPU
+    风格：五言绝句
+    情绪：热血
+    关键词：万核，矩阵，算力，深夜
+    正文：
+
+runtime:
+  device: cpu
+  dtype: float32
+  compile: false
