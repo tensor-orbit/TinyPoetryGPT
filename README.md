@@ -224,8 +224,17 @@ configs/      YAML experiment configs
 data/         example, raw, and processed data
 tests/        unit tests
 outputs/      training runs, checkpoints, samples
-doc/          flat project docs
+doc/          project documentation (design, specs, debug logs)
+notebooks/    Colab training notebooks
 ```
+
+## Documentation
+
+- [README.md](README.md) — 项目概述和快速上手
+- [AGENTS.md](AGENTS.md) — AI Agent 项目指令和边界
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 贡献指南
+- [doc/](doc/) — 设计文档、SFT 管线指南、调试日志
+- 配套博客文章：五篇 TinyPoetryGPT 系列（见代码仓库外的博客项目）
 
 ## Limitations
 

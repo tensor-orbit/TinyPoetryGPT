@@ -6,7 +6,6 @@ __pycache__/
 .mypy_cache/
 .DS_Store
 *.egg-info/
-AGENTS.md
 .claude/
 .cache/
 tmp/
