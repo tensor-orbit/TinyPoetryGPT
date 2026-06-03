@@ -1,13 +1,20 @@
 """分析 SFT 数据上模型的薄弱维度——按朝代/作者/题目主题分组计算逐样本 loss。"""
-import sys; sys.path.insert(0, 'src')
-import json, re, time
+# ruff: noqa: E402,I001
+
+import re
+import sys
+import time
 from collections import defaultdict
+
 import numpy as np
 import torch
-import torch.nn.functional as F
+
+sys.path.insert(0, 'src')
+
 from model import GPT, GPTConfig
 from training.checkpoint import load_checkpoint
 from training.sft_dataset import load_sft_arrays
+
 
 def parse_prompt(text):
     """从编码后文本中提取朝代、作者、题目。字段在同一行，需要非贪婪匹配。"""
@@ -141,21 +148,21 @@ for t, items in by_theme.items():
 print_group('按题目主题 (≥3首)', sorted(theme_stats, key=lambda x: -x['loss_pre']))
 
 # SFT improvement breakdown: where did SFT help most/least?
-print(f'\n## SFT 改善最大的主题 (top 8)')
+print('\n## SFT 改善最大的主题 (top 8)')
 theme_sorted = sorted(theme_stats, key=lambda x: -(x['loss_pre'] - x['loss_sft']))
 print_group('', theme_sorted[:8], key_loss='loss_pre')
 
-print(f'\n## SFT 改善最小/退步的主题 (bottom 5)')
+print('\n## SFT 改善最小/退步的主题 (bottom 5)')
 print_group('', theme_sorted[-5:], key_loss='loss_pre')
 
 # Biggest individual improvements
 results.sort(key=lambda r: -(r['loss_delta']))
-print(f'\n## SFT 改善最大的 10 首')
+print('\n## SFT 改善最大的 10 首')
 for r in results[:10]:
     print(f'  pre={r["loss_pre"]:.3f} → sft={r["loss_sft"]:.3f}  Δ={r["loss_delta"]:+.3f}  [{r["朝代"]}] {r["作者"]}  {r["题目"]}')
 
 results.sort(key=lambda r: r['loss_delta'])
-print(f'\n## SFT 后反而变差的 10 首')
+print('\n## SFT 后反而变差的 10 首')
 for r in results[:10]:
     print(f'  pre={r["loss_pre"]:.3f} → sft={r["loss_sft"]:.3f}  Δ={r["loss_delta"]:+.3f}  [{r["朝代"]}] {r["作者"]}  {r["题目"]}')
 
@@ -163,7 +170,7 @@ for r in results[:10]:
 avg_pre = np.mean([r['loss_pre'] for r in results])
 avg_sft = np.mean([r['loss_sft'] for r in results])
 improved = sum(1 for r in results if r['loss_delta'] > 0)
-print(f'\n## 汇总')
+print('\n## 汇总')
 print(f'  预训练 avg loss: {avg_pre:.4f}')
 print(f'  SFT 后 avg loss: {avg_sft:.4f}')
 print(f'  改善幅度:         {avg_pre - avg_sft:+.4f} ({100*(avg_pre-avg_sft)/avg_pre:.2f}%)')

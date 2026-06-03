@@ -1,248 +1,165 @@
 # Tiny PoetryGPT
 
-A tiny, readable, end-to-end Chinese poetry language model training demo. Built with nanoGPT-style decoder-only Transformer code.
+[中文说明](README.zh-CN.md)
 
-> 把"训练一个语言模型"的完整链路缩小到 MacBook / Colab / CPU 都能理解和复现的尺寸。
+一个 870 万参数的 nanoGPT 风格 Transformer，在 MacBook 上花 76 分钟，从 8 万首唐诗里学会了写七言绝句。
 
-## Architecture
+这不是一个严肃的诗歌生成器。它是语言模型训练这件事的**最小可观测版本**——从数据准备到 SFT 跨域注入，每一步都短到可以在一台笔记本上跑完、看清楚、反复改。
 
-```mermaid
-graph LR
-    A[Raw Data<br>.txt / .jsonl] -->|build_char_dataset.py| B[train.bin + val.bin<br>+ meta.json]
-    B -->|train_pretrain.py| C[Checkpoints<br>+ metrics.jsonl]
-    C -->|build_sft_dataset.py| J[SFT input_ids + target_ids<br>prompt masked]
-    J -->|train_sft.py| K[SFT Checkpoints]
-    C -->|sample.py| D[Generated Poetry]
-    K -->|sample_regulated.py| D
-    C -->|sample_regulated.py| I[Regulated Verse]
-    C -->|plot_loss.py| E[Loss Curves]
-    C -->|compare_checkpoints.py| F[Checkpoint Comparison]
-    C -->|evaluate_generation.py| H[Generation Evaluation]
-```
+如果你读完代码顺便跑了实验，你就能回答这些问题：模型到底是怎么从乱码里学会写诗的？loss 下降不是在变聪明,那是在变什么？为什么喂纯七绝比大杂烩稳定? SFT 不是加数据,那它本质上是在干什么？以及——怎么让一个只见过唐诗的模型,开始写 GPU 和矩阵,这条路到底有多窄。
 
-## Setup
+## 配套系列文章
+
+这个仓库是五篇技术博客的"代码+实验数据"配套。每篇文章的核心数据（loss 曲线、采样对比、过拟合图表、SFT 轮次记录）都来自本仓库的实际训练 run:
+
+1. **从乱码到诗意** — 角色级分词 → 预训练 10,000 步 → step 0 乱码到 step 9750 完整七绝
+2. **训练日志里的黑话** — 梯度累积、三行日志、过拟合信号、checkpoint 存档策略
+3. **数据决定模型的性格** — 37 万首 → 8.3 万首的过滤决策树，混合体裁的过拟合实验
+4. **用 SFT 补齐唐诗的短板** — 逐样本诊断 → 过采样(拉票) + 锚点(提高每张票质量)的完整实验结果
+5. **跨域注入:训练一个会写科技绝句的小模型** — 六轮实验:从三次完全失败的尝试到 8/8 命中科技词
+
+> 五篇文章均已在微信公众号 / 知乎发布。
+
+## 项目亮点
+
+**把训练这件事做成了可检查的产物管线**——你可以一个阶段一个阶段地验证,不必"相信"任何一步:
+
+| 阶段 | 入口 | 产物 | 怎么判断做对了 |
+|---|---|---|---|
+| 下载数据 | `make download-open-chinese` | `data/raw/open_chinese/` | 分卷文件数 = 预期值;审计脚本可运行 |
+| 构建数据集 | `make data-qijue` | `data/processed/char_qijue/` | 词表 = 7,908 字符;训练 token ≈ 707 万 |
+| 预训练 | `make train` | `outputs/runs/<run>/` | val loss 从 9.0 降到 1.98;采样从乱码到完整七绝 |
+| 评估 | `make evaluate` | 评估报告 | 格式正确率/终止符率/重复率/近邻相似度 |
+| MacBook vs Colab | `make compare-runs` | 对比报告 | 参数量/tok/s/耗时/val loss 并排对比 |
+| SFT 微调 | `make train-sft` | `outputs/runs/<sft-run>/` | response loss 下降;采样中弱主题/科技词覆盖率提升 |
+
+## 快速开始 (60 秒)
 
 ```bash
+git clone git@github.com:tensor-orbit/TinyPoetryGPT.git
+cd TinyPoetryGPT
 make init
 source .venv/bin/activate
+
+# CPU 冒烟测试 (先确认链路能跑通,不等模型出效果)
+make train-smoke
+python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt \
+  --theme 自然 --style 七言绝句 --mood 闲适 --keywords 山,月,风
 ```
 
-## Quick Start
+## 训练一个七绝模型 (正式路线)
 
 ```bash
-# 构建数据集
-python src/scripts/build_char_dataset.py --raw-dir data/examples --out-dir data/processed
+# 下载 open-chinese/poetry-collection 数据 (MIT licensed)
+# OPEN_CHINESE_END=20 先试前 20 卷; END=370 下载完整数据集
+make download-open-chinese OPEN_CHINESE_END=20 OPEN_CHINESE_WORKERS=8
 
-# 训练（CPU smoke test）
-python src/train_pretrain.py --config configs/smoke_test.yaml
+# 审计数据分布 (体裁、朝代、分卷)
+make inspect-open-chinese
 
-# 采样
-python src/sample.py --ckpt outputs/runs/smoke/ckpt_final.pt --theme 自然 --style 七言绝句 --mood 闲适 --keywords 山,月,风
+# 过滤: 37 万首 → 8.3 万首纯七绝 (仅唐/宋,四行七字)
+make data-qijue
 
-# 可视化
-python src/scripts/plot_loss.py --metrics outputs/runs/smoke/metrics.jsonl
+# 训练 (MPS medium, ~5M 参数, 约 30 分钟)
+make train
 
-# 生成质量体检
-python src/scripts/evaluate_generation.py --ckpt outputs/runs/smoke/ckpt_final.pt --raw-dir data/examples
+# 结构约束采样
+make sample-qijue
 ```
 
-## Make Targets
+## 训练档位
 
-```bash
-make init             # 创建 .venv 并安装 requirements.txt
-make data             # 构建样例数据集
-make download-open-chinese # 下载 open-chinese/poetry-collection 分卷数据
-make inspect-open-chinese  # 审计 open-chinese 数据分布
-make data-qijue       # 构建唐/宋七言绝句专用数据集
-make train            # 默认 MPS 中量级训练
-make train-mps-medium # MPS 中量级训练，约 5.2M 参数
-make train-mps-large  # MPS 大规格训练，约 8.7M 参数，约 2 小时
-make train-colab-large # Colab CUDA 大规格训练，约 29M 参数
-make train-smoke      # CPU smoke test
-make data-sft-smoke   # 构建最小 SFT smoke 数据
-make train-sft-smoke  # 跑通预训练 smoke + response-only SFT
-make data-sft-qijue   # 从 open-chinese 构建七绝 SFT 数据
-make train-sft        # 从七绝预训练 checkpoint 继续 SFT
-make sample           # 采样
-make sample-qijue     # 使用结构约束采样七言绝句
-make plot             # 绘制 loss 曲线
-make compare          # checkpoint 对比
-make compare-runs     # MPS 大规格 vs Colab 大规格训练对比
-make evaluate         # 生成格式、重复和近邻检查
-make test             # 运行测试
-make lint             # ruff 检查
-```
+| 档位 | 命令 | 参数量 | 典型耗时 | 适用场景 |
+|---|---|---|---|---|
+| CPU smoke | `make train-smoke` | ~0.4M | < 2 min | 验证链路,不等效果 |
+| MPS medium | `make train` | ~5M | ~30 min | 快速实验迭代 |
+| MPS large | `make train-mps-large` | ~8.7M | ~76 min | 本地质量训练 |
+| Colab large | `make train-colab-large` | ~29M | ~2-3 hours (T4) | 大模型,快验证 |
 
-## Training Output
+## 它到底学了什么——看一眼真实的采样
 
-训练开始时会打印一次配置摘要；交互式终端会显示进度条。训练中有两类日志：
+训练中间每 250 步用同一个 prompt (`题目：春雨`) 采样一次。下面是 MPS large (8.7M 参数, 82,814 首纯七绝) 的实际输出:
 
-```text
-[train] 100/2500 4% | loss 6.123 avg 6.432 ↓ | 2.4k tok/s | ETA 42m00s
-[eval] step=500 epoch≈15.31 train=4.8123 val=4.9345 best=4.9345 tok/s=2300
-[sample] step=500 "山月入秋声，风云照古城。"
-```
+| Step | 输出 | 阶段 |
+|---|---|---|
+| 0 | `皦闚侂绘滂坦旧脰滂滂…` | 随机字符 |
+| 500 | `小里不笑高,三年无人归看。` | 出现汉字 |
+| 2000 | `三城柳树不知家,百丈烟泉万里门。` | 七字成句 |
+| 5000 | `雨起春衣又复新,故人摇落满江城。不知自是闲田路,风雨来时却似归。` | 完整七绝 |
+| 9750 | `风雨吹垂日日寒,日来无语自凄凄。不知桃李无人管,满路黄莺未见归。` | best val loss |
 
-- `[train]` 是轻量 mini-batch loss，频率由 `train.log_interval_optimizer_steps` 控制。
-- `[eval]` 是完整 train/val 随机 batch 评估，频率由 `train.eval_interval_optimizer_steps` 控制。
-- `[sample]` 是训练中生成的短预览，用于直观看模型是否已经能输出正文。
-- 完整指标仍写入 `outputs/runs/<run_name>/metrics.jsonl`。
-- 训练结束会打印 checkpoint、metrics、samples 和 demo report 路径。
+> 所有采样文件在 `outputs/runs/qijue_char_plus/samples/` 下,每一步都有记录。
 
-`smoke_test.yaml` 的采样 prompt 使用普通古诗样例格式：
+## Response-Only SFT
 
-```text
-主题：自然 / 风格：七言绝句 / 情绪：闲适 / 关键词：山，月，风
-```
-
-正式七绝训练配置使用体裁专用格式：
-
-```text
-体裁：七言绝句 / 朝代：唐 / 作者： / 题目：春雨
-```
-
-这样可以清楚区分两件事：smoke test 只验证训练链路能跑通；七绝训练用来验证
-`open-chinese` 体裁专用数据格式和生成链路。科技主题诗不在当前 smoke 阶段验证，
-会放到后续 SFT 阶段。
-
-## SFT Fine-Tuning
-
-预训练只学习“下一个字符是什么”，不会天然理解“题目必须控制正文”。SFT 阶段会把
-prompt 和 response 拆开，只对 response 部分计算 loss：
+预训练只教模型猜下一个字——Prompt 不是遥控器。SFT 使用 response-only loss: prompt 只作为上下文,梯度信号 100% 来自正文部分。
 
 ```text
 input:  <|poem|> ... 题目：春雨 正文：春风...
 target: -1 -1 -1 ...          春 风 ...
 ```
 
-也就是说，prompt 只作为条件输入，不要求模型复述 prompt。
-
-最小链路：
-
 ```bash
+# 最小 SFT 验证
 make train-sft-smoke
-```
 
-正式七绝 SFT 数据构建：
-
-```bash
+# 七绝 SFT 完整路线
 make data-sft-qijue
 make train-sft
 ```
 
-默认 SFT 配置：
+仓库保留了博客文章对应的六轮 SFT 配置,可逐轮复现:
 
-| 阶段 | 配置 | 输出目录 | 说明 |
+| 轮次 | 配置 | 策略 | 关键动作 |
 |---|---|---|---|
-| SFT smoke | `configs/sft_smoke.yaml` | `outputs/runs/sft_smoke/` | 验证 response-only loss 链路 |
-| 七绝 SFT | `configs/sft_qijue_medium.yaml` | `outputs/runs/qijue_sft_medium/` | 从 `qijue_mps_medium` checkpoint 继续微调 |
+| 1 | `sft_round1_oversample.yaml` | 弱主题过采样 | 唱和/赠送/怀古/寺庙 ×3 |
+| 2 | `sft_round2_continue.yaml` | 继续 SFT | 降 LR,同数据继续 |
+| 3 | `sft_round3_targeted.yaml` | 锚点强化 | 经典赤壁/乌衣巷诗 ×5-10 |
+| 6 | `sft_round6_tech_final.yaml` | 跨域注入 | 90 首科技诗,47% 占比 |
 
-注意：当前 char-level vocab 固定来自预训练数据。如果 SFT 数据包含大量预训练词表外字符，
-`build_sft_dataset.py` 会报错。科技主题微调要么先把相关字符纳入预训练词表，要么改用后续 BPE 路线。
+## 仓库结构
 
-## Train A Qijue Model
+```
+configs/      YAML 实验配置 (pretrain + SFT 各轮)
+data/         内置样例 + (gitignored) raw & processed
+doc/          设计说明、数据规范、SFT 管线指南、踩坑日志
+notebooks/    Colab 训练 notebook
+src/model/    GPT 配置和 decoder-only Transformer
+src/scripts/  数据构建、评估、绘图、对比脚本
+src/training/ 训练辅助 (dataset, checkpoint, device)
+tests/        单元测试
+outputs/      (gitignored) 训练产物
+```
 
-混合古诗预训练适合展示语言模型训练流程，但不适合直接保证七言绝句格式。
-更推荐先训练单一体裁模型：
+## 开发检查
 
 ```bash
-make download-open-chinese OPEN_CHINESE_END=20 OPEN_CHINESE_WORKERS=8
-make inspect-open-chinese
-make data-qijue
-make train
-make sample-qijue
-
-# 自定义内容：
-python src/sample_regulated.py \
-  --ckpt outputs/runs/qijue_mps_medium/ckpt_final.pt \
-  --style 七言绝句 \
-  --dynasty 唐 \
-  --topic 春雨 \
-  --first-line 春风一夜到江城，
+PYTHONPYCACHEPREFIX=tmp/pycache .venv/bin/python -m compileall src tests
+.venv/bin/ruff check .
+.venv/bin/pytest
 ```
 
-完整数据可把 `OPEN_CHINESE_END` 设为 `370`。数据源：
-[`open-chinese/poetry-collection`](https://github.com/open-chinese/poetry-collection)，MIT licensed。
-如果网络不稳定，可以降低 `OPEN_CHINESE_WORKERS`；如果只是补下载缺失分卷，默认会跳过已有文件。
+## 数据与许可证
 
-七绝训练会输出到：
+- `data/examples/` — 仓库内置小样例
+- [`open-chinese/poetry-collection`](https://github.com/open-chinese/poetry-collection) — MIT licensed
+- 科技主题诗 — 作者编写,SFT 专用
 
-```text
-data/processed/char_qijue/
-outputs/runs/qijue_mps_medium/
-```
+本项目 MIT License — 详见 [LICENSE](LICENSE)。
 
-七绝模型目前主要通过 `题目` 和可选起句控制内容。`--topic` 会写入训练中存在的
-`题目` 字段；`--first-line` 会直接作为正文第一句，让后续生成围绕起句展开。
+## 边界
 
-## Training Scales
+- 字符级 tokenizer,无 BPE
+- 单设备训练,无分布式
+- 教学定位,非生产级诗歌生成器
+- 小模型可能重复、跑题、破坏格式、或记忆训练样本
+- Prompt 对这个小模型不是可靠的主题控制手段
+- checkpoint、`.bin` 文件、训练 run 输出不提交到仓库
 
-训练入口收敛为 4 个档位：
+## 关于命名
 
-```bash
-# 1. CPU 冒烟测试：只验证链路
-make train-smoke
+"Tiny"指规模的刻意控制——8.7M 参数。这个规模对"把一个函数从完全不会变成会写古诗"这件事来说刚好够用。它是在"能跑动"和"能学会"的交点上,不是为了"写得最好"。
 
-# 2. MPS 中量级：默认正式训练，适合日常迭代
-make train
+如果你觉得这个项目对你有帮助,给个 star ⭐ 就是最大的鼓励。
 
-# 3. MPS 大规格：本地约 2 小时训练，适合文章素材和质量观察
-make train-mps-large
-
-# 4. Colab 大规格：云端 CUDA 训练更大模型
-make train-colab-large
-
-# 两边都跑完后生成对比表
-make compare-runs
-```
-
-配置文件对应关系：
-
-| 训练档位 | 配置 | 输出目录 | 用途 |
-|---|---|---|---|
-| smoke | `configs/smoke_test.yaml` | `outputs/runs/smoke/` | 快速验证训练链路 |
-| MPS medium | `configs/pretrain_mps_medium.yaml` | `outputs/runs/qijue_mps_medium/` | 默认本地训练 |
-| MPS large | `configs/pretrain_mps_large.yaml` | `outputs/runs/qijue_mps_large/` | 本地约 2 小时质量训练 |
-| Colab large | `configs/pretrain_colab_large.yaml` | `outputs/runs/qijue_colab_large/` | 云端大规格训练 |
-
-训练结束会写出 `run_config.json` 和 `final_summary.json`，`compare-runs` 会汇总参数量、
-tokens/sec、总耗时、best val loss，以及可选的生成评分。若要比较生成质量，先分别运行：
-
-```bash
-python src/scripts/evaluate_generation.py --ckpt outputs/runs/qijue_mps_large/ckpt_final.pt --raw-dir data/raw/open_chinese --device mps
-python src/scripts/evaluate_generation.py --ckpt outputs/runs/qijue_colab_large/ckpt_final.pt --raw-dir data/raw/open_chinese --device cuda
-```
-
-## Project Layout
-
-```text
-src/model/    GPT config and decoder-only Transformer
-src/scripts/  dataset building, plotting, checkpoint comparison
-src/training/ training helpers
-src/*.py      training and sampling entrypoints
-configs/      YAML experiment configs
-data/         example, raw, and processed data
-tests/        unit tests
-outputs/      training runs, checkpoints, samples
-doc/          project documentation (design, specs, debug logs)
-notebooks/    Colab training notebooks
-```
-
-## Documentation
-
-- [README.md](README.md) — 项目概述和快速上手
-- [AGENTS.md](AGENTS.md) — AI Agent 项目指令和边界
-- [CONTRIBUTING.md](CONTRIBUTING.md) — 贡献指南
-- [doc/](doc/) — 设计文档、SFT 管线指南、调试日志
-- 配套博客文章：五篇 TinyPoetryGPT 系列（见代码仓库外的博客项目）
-
-## Limitations
-
-- Char-level tokenizer (no BPE)
-- Small educational model, not a production poetry generator
-- Generated outputs can repeat, drift, or memorize examples
-- Large checkpoints and .bin datasets should not be committed
-
-## License
-
-MIT
+有问题欢迎提 [Issue](https://github.com/tensor-orbit/TinyPoetryGPT/issues)。

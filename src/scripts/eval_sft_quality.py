@@ -1,6 +1,12 @@
 """用典故丰富的 prompt 评估 SFT 前后大模型在弱主题上的生成质量。"""
-import sys; sys.path.insert(0, 'src')
+# ruff: noqa: E402,I001
+
+import sys
+
 import torch
+
+sys.path.insert(0, 'src')
+
 from model import GPT, GPTConfig
 from training.checkpoint import load_checkpoint
 
@@ -67,21 +73,21 @@ def evaluate_checkpoint(ckpt_path, label):
         else:
             body = text
 
-        lines = [l.strip() for l in body.strip().split('\n') if l.strip()]
+        lines = [line.strip() for line in body.strip().split('\n') if line.strip()]
         # Quality check
         issues = []
         if len(lines) < 4:
             issues.append(f'ONLY {len(lines)} LINES')
         elif len(lines) > 4:
             issues.append(f'{len(lines)} LINES')
-        if lines and any(len(l) < 5 or len(l) > 9 for l in lines[:4]):
-            bad_lens = [len(l) for l in lines[:4]]
+        if lines and any(len(line) < 5 or len(line) > 9 for line in lines[:4]):
+            bad_lens = [len(line) for line in lines[:4]]
             issues.append(f'LENS: {bad_lens}')
 
         flag = ' [!{}]'.format(', '.join(issues)) if issues else ''
         print(f'\n  [{name}]{flag}')
-        for l in lines[:6]:
-            print(f'    {l}')
+        for line in lines[:6]:
+            print(f'    {line}')
 
 
 if __name__ == '__main__':

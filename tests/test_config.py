@@ -52,13 +52,17 @@ def test_smoke_and_qijue_sample_prompts_show_two_training_formats(project_root: 
 
 
 def test_training_configs_are_converged(project_root: Path) -> None:
-    """训练配置只保留 smoke、MPS 中量级、MPS 大规格和 Colab 大规格。"""
+    """训练配置保留主训练入口和文章用 SFT 轮次配置。"""
     config_names = sorted(path.name for path in (project_root / "configs").glob("*.yaml"))
     assert config_names == [
         "pretrain_colab_large.yaml",
         "pretrain_mps_large.yaml",
         "pretrain_mps_medium.yaml",
         "sft_qijue_medium.yaml",
+        "sft_round1_oversample.yaml",
+        "sft_round2_continue.yaml",
+        "sft_round3_targeted.yaml",
+        "sft_round6_tech_final.yaml",
         "sft_smoke.yaml",
         "smoke_test.yaml",
     ]

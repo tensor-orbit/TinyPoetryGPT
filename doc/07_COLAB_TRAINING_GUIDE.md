@@ -1,18 +1,12 @@
 # TinyPoetryGPT Colab 训练指南
 
-本文档说明如何在 Google Colab 上训练 TinyPoetryGPT 的七言绝句预训练模型。配套 Notebook：
+本文档说明如何在 Google Colab 上训练 TinyPoetryGPT 的七言绝句预训练模型。仓库只保留一个带执行结果的配套 Notebook：
 
 ```text
 notebooks/TinyPoetryGPT_Colab_Training.ipynb
 ```
 
-仓库也可以保留一份带输出的完整实验记录：
-
-```text
-notebooks/TinyPoetryGPT_Colab_Training_runfinish.ipynb
-```
-
-这份文件不是新的运行模板，而是一次 Colab T4 完整训练后的记录，用来展示真实下载、构建数据集、断点恢复、训练日志、采样、评估和报告生成过程。复现时优先使用干净模板 `TinyPoetryGPT_Colab_Training.ipynb`。
+这份文件包含一次 Colab T4 完整训练后的输出记录，用来展示真实下载、构建数据集、断点恢复、训练日志、采样、评估和报告生成过程。
 
 ## 1. 推荐运行方式
 

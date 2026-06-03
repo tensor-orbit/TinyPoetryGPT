@@ -1,10 +1,20 @@
 """从 open-chinese 提取薄弱主题经典诗 + 手动补充名篇，构建针对性 SFT 样本。"""
-import sys; sys.path.insert(0, 'src')
-import json, re
+# ruff: noqa: E402,I001
+
+import json
+import shutil
+import sys
 from pathlib import Path
+
 import numpy as np
+
+sys.path.insert(0, 'src')
+
 from scripts.build_poetry_collection_dataset import (
-    iter_poems, classify_style, extract_clauses, format_regulated_body,
+    classify_style,
+    extract_clauses,
+    format_regulated_body,
+    iter_poems,
 )
 from scripts.build_sft_dataset import build_structured_prompt, normalize_response
 
@@ -98,7 +108,7 @@ for kw in target_keywords:
 all_targets = []
 
 # Open-chinese poems (5x copies)
-for prompt, response, kw in poem_examples:
+for prompt, response, _kw in poem_examples:
     x, y = encode_example(prompt, response, stoi, block_size, pad_id)
     if x is not None:
         for _ in range(5):
@@ -136,7 +146,6 @@ out_dir.mkdir(parents=True, exist_ok=True)
 np.savez_compressed(out_dir / 'train.npz', input_ids=combined_x, target_ids=combined_y)
 
 # Keep val unchanged
-import shutil
 shutil.copy('data/processed/sft_augmented/val.npz', out_dir / 'val.npz')
 
 # Meta

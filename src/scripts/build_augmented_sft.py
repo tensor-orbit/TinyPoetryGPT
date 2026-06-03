@@ -2,13 +2,21 @@
 
 目标：唱和、赠送、怀古、寺庙、冬、宫廷颂 等弱项过采样 3x。
 """
-import sys; sys.path.insert(0, 'src')
-import re, json, random
-from collections import defaultdict, Counter
-import numpy as np
+# ruff: noqa: E402,I001
+
+import json
+import random
+import re
+import sys
+from collections import Counter, defaultdict
 from pathlib import Path
 
+import numpy as np
+
+sys.path.insert(0, 'src')
+
 from training.sft_dataset import load_sft_arrays
+
 
 def parse_prompt(text):
     result = {'朝代': '', '作者': '', '题目': ''}

@@ -1,8 +1,8 @@
-torch
-numpy
-pyyaml
-tqdm
-pytest
-matplotlib
-opencc-python-reimplemented
-ruff
+torch>=2.3,<3
+numpy>=1.26,<3
+pyyaml>=6,<7
+tqdm>=4.66,<5
+pytest>=8,<9
+matplotlib>=3.8,<4
+opencc-python-reimplemented>=0.1.7,<0.2
+ruff>=0.4,<0.13
