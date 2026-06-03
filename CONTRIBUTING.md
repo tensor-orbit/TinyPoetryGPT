@@ -32,8 +32,14 @@ PYTHONPYCACHEPREFIX=tmp/pycache make train-smoke
 ## 提交指南
 
 - 提交信息用中文，描述清楚改了什么和为什么
+- 修改前先开 Issue 讨论（bug fix 除外）
+- PR 使用 repo 内的模板（`.github/PULL_REQUEST_TEMPLATE.md`）
 - 不要把大文件（`.bin`、`.pt`、`data/raw/`、`data/processed/`、`outputs/`）加入版本控制
 - 新增配置文件需要同时更新 `README.md` 的配置表格
+
+## 社区准则
+
+本项目遵循 [Contributor Covenant 行为准则](./CODE_OF_CONDUCT.md)。安全漏洞请按 [SECURITY.md](./SECURITY.md) 私下报告。
 
 ## 数据
 
